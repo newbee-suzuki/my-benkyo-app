@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#111827" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="ことばカード" />
+    <title>ことばカード</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="app-header-row">
+          <p class="app-name">ことばカード</p>
+          <p id="progress" class="progress" aria-label="現在の状態">準備中</p>
+        </div>
+        <nav class="view-tabs" aria-label="画面の切り替え">
+          <button id="studyTabButton" class="view-tab is-active" type="button" aria-pressed="true">
+            学習
+          </button>
+          <button id="manageTabButton" class="view-tab" type="button" aria-pressed="false">
+            カード管理
+          </button>
+        </nav>
+      </header>
+
+      <main id="studyArea" class="study-area" aria-busy="true">
+        <section class="study-card" aria-labelledby="foreignText">
+          <p class="card-label">外国語</p>
+          <h1 id="foreignText" class="foreign-text">カードを読み込んでいます…</h1>
+
+          <div id="answerContent" class="answer-content" hidden>
+            <div class="divider"></div>
+            <p class="card-label">日本語</p>
+            <p id="japaneseText" class="japanese-text"></p>
+
+            <dl id="extraDetails" class="extra-details">
+              <div id="romanizationRow" class="detail-row" hidden>
+                <dt>読み方</dt>
+                <dd id="romanizationText"></dd>
+              </div>
+              <div id="grammarRow" class="detail-row" hidden>
+                <dt>メモ</dt>
+                <dd id="grammarText"></dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+
+        <p id="statusMessage" class="status-message" role="status" aria-live="polite"></p>
+      </main>
+
+      <main id="resultArea" class="result-area" tabindex="-1" hidden>
+        <section class="result-card" aria-labelledby="resultTitle">
+          <p class="result-kicker">セット完了</p>
+          <h1 id="resultTitle">おつかれさまでした</h1>
+          <p class="result-summary"><strong id="resultTotal">0</strong>枚を学習しました</p>
+
+          <dl class="result-grid">
+            <div class="result-item result-item-again">
+              <dt>もう一度</dt>
+              <dd id="resultAgain">0</dd>
+            </div>
+            <div class="result-item result-item-hard">
+              <dt>難しい</dt>
+              <dd id="resultHard">0</dd>
+            </div>
+            <div class="result-item result-item-normal">
+              <dt>普通</dt>
+              <dd id="resultNormal">0</dd>
+            </div>
+            <div class="result-item result-item-easy">
+              <dt>簡単</dt>
+              <dd id="resultEasy">0</dd>
+            </div>
+          </dl>
+
+          <button id="nextSetButton" class="primary-button" type="button">
+            次のセットを始める
+          </button>
+          <p id="resultStatus" class="status-message" role="status" aria-live="polite"></p>
+        </section>
+      </main>
+
+      <main id="manageArea" class="manage-area" tabindex="-1" hidden>
+        <section class="manage-panel" aria-labelledby="manageTitle">
+          <div class="manage-heading">
+            <div>
+              <p class="result-kicker">カード管理</p>
+              <h1 id="manageTitle">単語・例文を登録</h1>
+            </div>
+            <p id="cardCount" class="card-count">0枚</p>
+          </div>
+
+          <form id="cardForm" class="card-form">
+            <h2 id="formTitle">新しいカード</h2>
+
+            <label class="field-label" for="foreignInput">
+              外国語 <span class="required-mark">必須</span>
+            </label>
+            <textarea id="foreignInput" name="foreign" rows="2" maxlength="500" required></textarea>
+
+            <label class="field-label" for="japaneseInput">
+              日本語訳 <span class="required-mark">必須</span>
+            </label>
+            <textarea id="japaneseInput" name="japanese" rows="2" maxlength="500" required></textarea>
+
+            <label class="field-label" for="romanizationInput">発音の補助</label>
+            <textarea id="romanizationInput" name="romanization" rows="2" maxlength="300"></textarea>
+
+            <label class="field-label" for="grammarInput">文法・活用などのメモ</label>
+            <textarea id="grammarInput" name="grammar" rows="3" maxlength="2000"></textarea>
+
+            <div class="form-actions">
+              <button id="cancelEditButton" class="secondary-button" type="button" hidden>
+                編集をやめる
+              </button>
+              <button id="saveCardButton" class="primary-button" type="submit">
+                カードを登録
+              </button>
+            </div>
+          </form>
+
+          <p id="manageStatus" class="manage-status" role="status" aria-live="polite"></p>
+
+          <section class="card-list-section" aria-labelledby="cardListTitle">
+            <h2 id="cardListTitle">登録済みカード</h2>
+            <div id="cardList" class="card-list"></div>
+          </section>
+        </section>
+      </main>
+
+      <footer id="studyControls" class="controls">
+        <button id="showAnswerButton" class="primary-button" type="button" disabled>
+          答えを見る
+        </button>
+
+        <div id="ratingControls" class="rating-controls" hidden>
+          <p class="rating-guide">覚えやすさを選んでください</p>
+          <div class="rating-grid">
+            <button class="rating-button rating-again" type="button" data-rating="1">
+              <span>もう一度</span><small>1日後</small>
+            </button>
+            <button class="rating-button rating-hard" type="button" data-rating="3">
+              <span>難しい</span><small>復習</small>
+            </button>
+            <button class="rating-button rating-normal" type="button" data-rating="4">
+              <span>普通</span><small>標準</small>
+            </button>
+            <button class="rating-button rating-easy" type="button" data-rating="5">
+              <span>簡単</span><small>長め</small>
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <dialog id="deleteDialog" class="delete-dialog" aria-labelledby="deleteDialogTitle">
+      <h2 id="deleteDialogTitle">カードを削除しますか？</h2>
+      <p id="deleteCardPreview" class="delete-card-preview"></p>
+      <p class="delete-warning">カードと、このカードの復習履歴が削除されます。</p>
+      <p id="deleteDialogStatus" class="status-message" role="status" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button id="cancelDeleteButton" class="secondary-button" type="button">キャンセル</button>
+        <button id="confirmDeleteButton" class="danger-button" type="button">削除する</button>
+      </div>
+    </dialog>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

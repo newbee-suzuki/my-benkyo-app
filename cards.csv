@@ -1,0 +1,9 @@
+id,foreign,japanese,romanization,grammar
+ko-0001,안녕하세요.,こんにちは。,annyeonghaseyo,丁寧なあいさつ
+ko-0002,감사합니다.,ありがとうございます。,gamsahamnida,感謝を表す丁寧な表現
+ko-0003,저는 학생이에요.,私は学生です。,jeoneun haksaeng-ieyo,「저는」は「私は」、「이에요」は「です」
+ko-0004,오늘은 날씨가 좋아요.,今日は天気がいいです。,oneureun nalssiga joayo,「좋아요」は「良いです」
+ko-0005,물을 마셔요.,水を飲みます。,mureul masyeoyo,「을」は目的語を示す助詞
+ko-0006,책을 읽어요.,本を読みます。,chaegeul ilgeoyo,「읽어요」は「読みます」
+ko-0007,어디에 가요?,どこへ行きますか？,eodie gayo,「어디」は「どこ」
+ko-0008,내일 만나요.,明日会いましょう。,naeil mannayo,別れ際にも使える表現

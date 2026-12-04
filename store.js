@@ -1,0 +1,260 @@
+// ブラウザ内に保存するときの名前です。
+// ほかのWebアプリのデータと区別しやすいように app: を付けています。
+const STORAGE_KEYS = {
+  cards: "app:cards",
+  reviews: "app:reviews",
+  deletedCardIds: "app:deleted_card_ids",
+};
+
+function readList(key) {
+  try {
+    const savedText = localStorage.getItem(key);
+    if (savedText === null) {
+      return [];
+    }
+
+    const parsed = JSON.parse(savedText);
+    if (!Array.isArray(parsed)) {
+      throw new Error("保存データの形が正しくありません。");
+    }
+
+    return parsed;
+  } catch (error) {
+    console.error(`保存データを読み込めませんでした (${key})`, error);
+    throw new Error("学習データを読み込めませんでした。ブラウザの保存設定を確認してください。");
+  }
+}
+
+function writeList(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (error) {
+    console.error(`保存データを書き込めませんでした (${key})`, error);
+    throw new Error("学習データを保存できませんでした。ブラウザの空き容量や保存設定を確認してください。");
+  }
+}
+
+// カード削除では複数の保存データを更新するため、失敗時は可能な範囲で元へ戻します。
+function writeLists(entries) {
+  const originals = new Map();
+
+  try {
+    for (const [key] of entries) {
+      originals.set(key, localStorage.getItem(key));
+    }
+    for (const [key, value] of entries) {
+      localStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch (error) {
+    for (const [key, savedText] of originals) {
+      try {
+        if (savedText === null) {
+          localStorage.removeItem(key);
+        } else {
+          localStorage.setItem(key, savedText);
+        }
+      } catch (rollbackError) {
+        console.error(`保存データを元に戻せませんでした (${key})`, rollbackError);
+      }
+    }
+
+    console.error("カードの削除内容を保存できませんでした。", error);
+    throw new Error("カードを削除できませんでした。ブラウザの保存設定を確認してください。");
+  }
+}
+
+function normalizeLimit(limit) {
+  const number = Number(limit);
+  if (!Number.isFinite(number) || number <= 0) {
+    return 0;
+  }
+
+  return Math.floor(number);
+}
+
+function copy(value) {
+  return { ...value };
+}
+
+export const localStorageStore = {
+  // 管理画面に表示するため、登録済みカードを新しい順で返します。
+  async getAllCards() {
+    return readList(STORAGE_KEYS.cards)
+      .sort((a, b) => {
+        const createdDifference = Date.parse(b.created_at) - Date.parse(a.created_at);
+        return createdDifference || a.id.localeCompare(b.id);
+      })
+      .map(copy);
+  },
+
+  // 復習履歴があり、復習期限を迎えたカードだけを返します。
+  async getDueCards(limit) {
+    const cards = readList(STORAGE_KEYS.cards);
+    const reviews = readList(STORAGE_KEYS.reviews);
+    const reviewedCardIds = new Set(reviews.map((review) => review.card_id));
+    const now = Date.now();
+
+    return cards
+      .filter((card) => reviewedCardIds.has(card.id) && Date.parse(card.due) <= now)
+      .sort((a, b) => {
+        const dueDifference = Date.parse(a.due) - Date.parse(b.due);
+        return dueDifference || a.id.localeCompare(b.id);
+      })
+      .slice(0, normalizeLimit(limit))
+      .map(copy);
+  },
+
+  // 復習履歴が一度もないカードだけを返します。
+  async getNewCards(limit) {
+    const cards = readList(STORAGE_KEYS.cards);
+    const reviews = readList(STORAGE_KEYS.reviews);
+    const reviewedCardIds = new Set(reviews.map((review) => review.card_id));
+
+    return cards
+      .filter((card) => !reviewedCardIds.has(card.id))
+      .sort((a, b) => {
+        const createdDifference = Date.parse(a.created_at) - Date.parse(b.created_at);
+        return createdDifference || a.id.localeCompare(b.id);
+      })
+      .slice(0, normalizeLimit(limit))
+      .map(copy);
+  },
+
+  // 学習後のカードを、同じidのカードと置き換えて保存します。
+  async saveCard(card) {
+    if (!card || typeof card.id !== "string" || card.id === "") {
+      throw new Error("カードを保存できませんでした。カードのidが正しくありません。");
+    }
+
+    const cards = readList(STORAGE_KEYS.cards);
+    const index = cards.findIndex((savedCard) => savedCard.id === card.id);
+    if (index === -1) {
+      throw new Error(`カード「${card.id}」が見つからないため保存できませんでした。`);
+    }
+
+    cards[index] = copy(card);
+    writeList(STORAGE_KEYS.cards, cards);
+  },
+
+  // 教材内容だけを変更し、SM-2の値と登録日時はそのまま残します。
+  async updateCard(id, changes) {
+    if (typeof id !== "string" || id === "" || !changes || typeof changes !== "object") {
+      throw new Error("カードを更新できませんでした。入力内容が正しくありません。");
+    }
+
+    const cards = readList(STORAGE_KEYS.cards);
+    const index = cards.findIndex((card) => card.id === id);
+    if (index === -1) {
+      throw new Error("更新するカードが見つかりませんでした。");
+    }
+
+    const previousCard = cards[index];
+    const updatedContent = {
+      foreign:
+        typeof changes.foreign === "string" ? changes.foreign.trim() : previousCard.foreign,
+      japanese:
+        typeof changes.japanese === "string" ? changes.japanese.trim() : previousCard.japanese,
+      romanization:
+        typeof changes.romanization === "string"
+          ? changes.romanization.trim()
+          : previousCard.romanization,
+      grammar:
+        typeof changes.grammar === "string" ? changes.grammar.trim() : previousCard.grammar,
+    };
+
+    if (updatedContent.foreign === "" || updatedContent.japanese === "") {
+      throw new Error("外国語と日本語訳は必ず入力してください。");
+    }
+
+    cards[index] = { ...previousCard, ...updatedContent };
+    writeList(STORAGE_KEYS.cards, cards);
+    return copy(cards[index]);
+  },
+
+  // カード、対応する復習履歴、CSVからの再登録を防ぐ削除済みIDをまとめて保存します。
+  async deleteCard(id) {
+    if (typeof id !== "string" || id === "") {
+      throw new Error("削除するカードのidが正しくありません。");
+    }
+
+    const cards = readList(STORAGE_KEYS.cards);
+    if (!cards.some((card) => card.id === id)) {
+      throw new Error("削除するカードが見つかりませんでした。");
+    }
+
+    const reviews = readList(STORAGE_KEYS.reviews);
+    const deletedCardIds = readList(STORAGE_KEYS.deletedCardIds);
+    const nextDeletedCardIds = deletedCardIds.includes(id)
+      ? deletedCardIds
+      : [...deletedCardIds, id];
+
+    writeLists([
+      [STORAGE_KEYS.cards, cards.filter((card) => card.id !== id)],
+      [STORAGE_KEYS.reviews, reviews.filter((review) => review.card_id !== id)],
+      [STORAGE_KEYS.deletedCardIds, nextDeletedCardIds],
+    ]);
+  },
+
+  // 評価ボタンを押した記録を1件追加します。
+  async addReview(log) {
+    if (!log || typeof log.id !== "string" || typeof log.card_id !== "string") {
+      throw new Error("復習履歴を保存できませんでした。履歴の内容が正しくありません。");
+    }
+
+    const reviews = readList(STORAGE_KEYS.reviews);
+    reviews.push(copy(log));
+    writeList(STORAGE_KEYS.reviews, reviews);
+  },
+
+  // CSVから読み込んだカードのうち、まだないidだけを初期状態で追加します。
+  async importCards(importedCards) {
+    if (!Array.isArray(importedCards)) {
+      throw new Error("カードを取り込めませんでした。CSVの内容が正しくありません。");
+    }
+
+    const cards = readList(STORAGE_KEYS.cards);
+    const deletedCardIds = new Set(readList(STORAGE_KEYS.deletedCardIds));
+    const registeredIds = new Set(cards.map((card) => card.id));
+    const importedAt = new Date().toISOString();
+    let addedCount = 0;
+
+    for (const card of importedCards) {
+      if (
+        !card ||
+        typeof card.id !== "string" ||
+        card.id === "" ||
+        registeredIds.has(card.id) ||
+        deletedCardIds.has(card.id)
+      ) {
+        continue;
+      }
+
+      cards.push({
+        id: card.id,
+        foreign: card.foreign ?? "",
+        japanese: card.japanese ?? "",
+        romanization: card.romanization ?? "",
+        grammar: card.grammar ?? "",
+        reps: 0,
+        interval: 0,
+        ease: 2.5,
+        due: importedAt,
+        created_at: importedAt,
+      });
+      registeredIds.add(card.id);
+      addedCount += 1;
+    }
+
+    // 追加がないときは書き込まず、既存の学習状況をそのまま残します。
+    if (addedCount > 0) {
+      writeList(STORAGE_KEYS.cards, cards);
+    }
+
+    return addedCount;
+  },
+};
+
+// 保存先の切り替え箇所（現在はlocalStorageだけを使用します）
+// 将来の保存先選択と接続設定の読み書きも、このファイル内に実装します。
+// app.jsから接続情報を扱ったり、保存先の変更時にデータを自動削除したりしません。
+export const store = localStorageStore;
