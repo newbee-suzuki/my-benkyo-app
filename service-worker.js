@@ -1,4 +1,6 @@
-const CACHE_NAME = "kotoba-cards-v4";
+importScripts("./version.js");
+
+const CACHE_NAME = `kotoba-cards-v${globalThis.APP_VERSION}`;
 
 // オフラインでも必要になるファイルを、最初のアクセス時に保存します。
 const APP_FILES = [
@@ -6,7 +8,9 @@ const APP_FILES = [
   "./index.html",
   "./style.css",
   "./app.js",
+  "./badge.js",
   "./store.js",
+  "./version.js",
   "./cards.csv",
   "./manifest.json",
   "./service-worker.js",

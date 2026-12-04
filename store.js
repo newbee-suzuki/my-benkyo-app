@@ -77,6 +77,19 @@ function copy(value) {
 }
 
 export const localStorageStore = {
+  // 期限が来ている「復習カード」だけを数えます。
+  // 将来のsupabaseStoreにも、同じ名前・同じ数値の戻り値で実装します。
+  async countDueCards() {
+    const cards = readList(STORAGE_KEYS.cards);
+    const reviews = readList(STORAGE_KEYS.reviews);
+    const reviewedCardIds = new Set(reviews.map((review) => review.card_id));
+    const now = Date.now();
+
+    return cards.filter(
+      (card) => reviewedCardIds.has(card.id) && Date.parse(card.due) <= now,
+    ).length;
+  },
+
   // 管理画面に表示するため、登録済みカードを新しい順で返します。
   async getAllCards() {
     return readList(STORAGE_KEYS.cards)

@@ -1,4 +1,5 @@
 import { store } from "./store.js";
+import { setupBadge, updateBadge } from "./badge.js";
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const MAX_CARDS_PER_SET = 10;
@@ -230,6 +231,7 @@ function createReviewId() {
 
 function startBrowserApp() {
   const elements = {
+    appVersion: document.querySelector("#appVersion"),
     studyArea: document.querySelector("#studyArea"),
     studyControls: document.querySelector("#studyControls"),
     resultArea: document.querySelector("#resultArea"),
@@ -338,6 +340,7 @@ function startBrowserApp() {
     elements.resultArea.hidden = false;
     setActiveTab("study");
     elements.resultArea.focus?.();
+    void updateBadge();
   }
 
   function resetCardForm() {
@@ -747,6 +750,8 @@ function startBrowserApp() {
     }
   });
 
+  elements.appVersion.textContent = `v${globalThis.APP_VERSION ?? "-"}`;
+  setupBadge();
   initialize();
 }
 

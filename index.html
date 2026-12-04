@@ -16,7 +16,7 @@
     <div class="app-shell">
       <header class="app-header">
         <div class="app-header-row">
-          <p class="app-name">ことばカード</p>
+          <p class="app-name">ことばカード <span id="appVersion" class="app-version"></span></p>
           <p id="progress" class="progress" aria-label="現在の状態">準備中</p>
         </div>
         <nav class="view-tabs" aria-label="画面の切り替え">
@@ -183,6 +183,12 @@
       </div>
     </dialog>
 
+    <button id="enableBadgeButton" class="badge-permission-button" type="button" hidden>
+      バッジを有効にする
+    </button>
+
+    <script src="./version.js"></script>
+    <script type="module" src="./badge.js"></script>
     <script type="module" src="./app.js"></script>
   </body>
 </html>
