@@ -1,4 +1,4 @@
-const CACHE_NAME = "kotoba-cards-v3";
+const CACHE_NAME = "kotoba-cards-v4";
 
 // オフラインでも必要になるファイルを、最初のアクセス時に保存します。
 const APP_FILES = [

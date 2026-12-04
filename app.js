@@ -202,6 +202,24 @@ export function parseCsv(csvText) {
   );
 }
 
+// カード一覧を10枚ずつに分けます。保存処理とは無関係な表示専用の関数です。
+export function paginateCards(cards, requestedPage, pageSize = 10) {
+  const safeCards = Array.isArray(cards) ? cards : [];
+  const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 10;
+  const totalPages = Math.max(1, Math.ceil(safeCards.length / safePageSize));
+  const numericPage = Number.isFinite(Number(requestedPage))
+    ? Math.floor(Number(requestedPage))
+    : 1;
+  const currentPage = Math.min(Math.max(numericPage, 1), totalPages);
+  const startIndex = (currentPage - 1) * safePageSize;
+
+  return {
+    items: safeCards.slice(startIndex, startIndex + safePageSize),
+    currentPage,
+    totalPages,
+  };
+}
+
 function createReviewId() {
   if (globalThis.crypto?.randomUUID) {
     return globalThis.crypto.randomUUID();
@@ -238,6 +256,8 @@ function startBrowserApp() {
     nextSetButton: document.querySelector("#nextSetButton"),
     resultStatus: document.querySelector("#resultStatus"),
     cardCount: document.querySelector("#cardCount"),
+    cardFormPanel: document.querySelector("#cardFormPanel"),
+    cardFormSummaryLabel: document.querySelector("#cardFormSummaryLabel"),
     cardForm: document.querySelector("#cardForm"),
     formTitle: document.querySelector("#formTitle"),
     foreignInput: document.querySelector("#foreignInput"),
@@ -248,6 +268,11 @@ function startBrowserApp() {
     saveCardButton: document.querySelector("#saveCardButton"),
     manageStatus: document.querySelector("#manageStatus"),
     cardList: document.querySelector("#cardList"),
+    cardListTitle: document.querySelector("#cardListTitle"),
+    cardPagination: document.querySelector("#cardPagination"),
+    previousPageButton: document.querySelector("#previousPageButton"),
+    nextPageButton: document.querySelector("#nextPageButton"),
+    pageIndicator: document.querySelector("#pageIndicator"),
     deleteDialog: document.querySelector("#deleteDialog"),
     deleteCardPreview: document.querySelector("#deleteCardPreview"),
     deleteDialogStatus: document.querySelector("#deleteDialogStatus"),
@@ -265,6 +290,7 @@ function startBrowserApp() {
     cards: [],
     editingCardId: null,
     pendingDeleteId: null,
+    currentPage: 1,
   };
 
   function setStatus(message = "") {
@@ -317,6 +343,8 @@ function startBrowserApp() {
   function resetCardForm() {
     management.editingCardId = null;
     elements.cardForm.reset();
+    elements.cardFormPanel.open = false;
+    elements.cardFormSummaryLabel.textContent = "新しいカードを登録";
     elements.formTitle.textContent = "新しいカード";
     elements.saveCardButton.textContent = "カードを登録";
     elements.cancelEditButton.hidden = true;
@@ -324,6 +352,8 @@ function startBrowserApp() {
 
   function startEditingCard(card) {
     management.editingCardId = card.id;
+    elements.cardFormPanel.open = true;
+    elements.cardFormSummaryLabel.textContent = "カードを編集";
     elements.formTitle.textContent = "カードを編集";
     elements.saveCardButton.textContent = "変更を保存";
     elements.cancelEditButton.hidden = false;
@@ -393,6 +423,8 @@ function startBrowserApp() {
   }
 
   function renderManagedCards() {
+    const page = paginateCards(management.cards, management.currentPage, 10);
+    management.currentPage = page.currentPage;
     elements.cardCount.textContent = `${management.cards.length}枚`;
     elements.cardList.replaceChildren();
 
@@ -401,12 +433,18 @@ function startBrowserApp() {
       emptyMessage.className = "empty-list";
       emptyMessage.textContent = "登録済みカードはありません。";
       elements.cardList.append(emptyMessage);
+      elements.cardPagination.hidden = true;
       return;
     }
 
-    for (const card of management.cards) {
+    for (const card of page.items) {
       elements.cardList.append(createCardItem(card));
     }
+
+    elements.pageIndicator.textContent = `${page.currentPage} / ${page.totalPages}`;
+    elements.previousPageButton.disabled = page.currentPage === 1;
+    elements.nextPageButton.disabled = page.currentPage === page.totalPages;
+    elements.cardPagination.hidden = page.totalPages <= 1;
   }
 
   async function loadManagedCards() {
@@ -633,6 +671,7 @@ function startBrowserApp() {
         if (addedCount !== 1) {
           throw new Error("カードを登録できませんでした。もう一度お試しください。");
         }
+        management.currentPage = 1;
         successMessage = "カードを登録しました。次のセットから学習できます。";
       }
 
@@ -654,6 +693,18 @@ function startBrowserApp() {
   elements.cancelEditButton.addEventListener("click", () => {
     resetCardForm();
     setManageStatus("編集を取り消しました。");
+  });
+
+  elements.previousPageButton.addEventListener("click", () => {
+    management.currentPage -= 1;
+    renderManagedCards();
+    elements.cardListTitle.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  elements.nextPageButton.addEventListener("click", () => {
+    management.currentPage += 1;
+    renderManagedCards();
+    elements.cardListTitle.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   elements.cancelDeleteButton.addEventListener("click", () => {

@@ -92,45 +92,57 @@
           <div class="manage-heading">
             <div>
               <p class="result-kicker">カード管理</p>
-              <h1 id="manageTitle">単語・例文を登録</h1>
+              <h1 id="manageTitle">カードを管理</h1>
             </div>
             <p id="cardCount" class="card-count">0枚</p>
           </div>
 
-          <form id="cardForm" class="card-form">
-            <h2 id="formTitle">新しいカード</h2>
+          <details id="cardFormPanel" class="card-form-panel">
+            <summary>
+              <span id="cardFormSummaryLabel">新しいカードを登録</span>
+              <span class="summary-hint">タップして入力</span>
+            </summary>
 
-            <label class="field-label" for="foreignInput">
-              外国語 <span class="required-mark">必須</span>
-            </label>
-            <textarea id="foreignInput" name="foreign" rows="2" maxlength="500" required></textarea>
+            <form id="cardForm" class="card-form">
+              <h2 id="formTitle">新しいカード</h2>
 
-            <label class="field-label" for="japaneseInput">
-              日本語訳 <span class="required-mark">必須</span>
-            </label>
-            <textarea id="japaneseInput" name="japanese" rows="2" maxlength="500" required></textarea>
+              <label class="field-label" for="foreignInput">
+                外国語 <span class="required-mark">必須</span>
+              </label>
+              <textarea id="foreignInput" name="foreign" rows="2" maxlength="500" required></textarea>
 
-            <label class="field-label" for="romanizationInput">発音の補助</label>
-            <textarea id="romanizationInput" name="romanization" rows="2" maxlength="300"></textarea>
+              <label class="field-label" for="japaneseInput">
+                日本語訳 <span class="required-mark">必須</span>
+              </label>
+              <textarea id="japaneseInput" name="japanese" rows="2" maxlength="500" required></textarea>
 
-            <label class="field-label" for="grammarInput">文法・活用などのメモ</label>
-            <textarea id="grammarInput" name="grammar" rows="3" maxlength="2000"></textarea>
+              <label class="field-label" for="romanizationInput">発音の補助</label>
+              <textarea id="romanizationInput" name="romanization" rows="2" maxlength="300"></textarea>
 
-            <div class="form-actions">
-              <button id="cancelEditButton" class="secondary-button" type="button" hidden>
-                編集をやめる
-              </button>
-              <button id="saveCardButton" class="primary-button" type="submit">
-                カードを登録
-              </button>
-            </div>
-          </form>
+              <label class="field-label" for="grammarInput">文法・活用などのメモ</label>
+              <textarea id="grammarInput" name="grammar" rows="3" maxlength="2000"></textarea>
+
+              <div class="form-actions">
+                <button id="cancelEditButton" class="secondary-button" type="button" hidden>
+                  編集をやめる
+                </button>
+                <button id="saveCardButton" class="primary-button" type="submit">
+                  カードを登録
+                </button>
+              </div>
+            </form>
+          </details>
 
           <p id="manageStatus" class="manage-status" role="status" aria-live="polite"></p>
 
           <section class="card-list-section" aria-labelledby="cardListTitle">
             <h2 id="cardListTitle">登録済みカード</h2>
             <div id="cardList" class="card-list"></div>
+            <nav id="cardPagination" class="card-pagination" aria-label="カード一覧のページ" hidden>
+              <button id="previousPageButton" class="secondary-button" type="button">前へ</button>
+              <p id="pageIndicator" aria-live="polite">1 / 1</p>
+              <button id="nextPageButton" class="secondary-button" type="button">次へ</button>
+            </nav>
           </section>
         </section>
       </main>
