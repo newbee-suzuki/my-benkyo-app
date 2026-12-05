@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <div class="app-shell">
+    <div id="appShell" class="app-shell">
       <header class="app-header">
         <div class="app-header-row">
           <p class="app-name">ことばカード <span id="appVersion" class="app-version"></span></p>
@@ -261,7 +261,7 @@
             <p class="result-kicker">アプリ設定</p>
             <h2 id="settingsTitle">設定</h2>
           </div>
-          <button class="icon-button" type="button" data-close-settings aria-label="設定を閉じる">
+          <button class="icon-button settings-close-button" type="button" data-close-settings aria-label="設定を閉じる">
             <span aria-hidden="true">×</span>
           </button>
         </header>
@@ -289,6 +289,27 @@
             </button>
           </section>
 
+          <section class="setting-block review-time-block" aria-labelledby="reviewTimeTitle">
+            <label class="setting-toggle-row" for="reviewTimeEnabledToggle">
+              <span>
+                <strong id="reviewTimeTitle">復習時刻をそろえる</strong>
+                <small>次回の復習期限を、選んだ時刻にそろえます</small>
+              </span>
+              <span class="switch-control">
+                <input id="reviewTimeEnabledToggle" type="checkbox" role="switch" />
+                <span class="switch-track" aria-hidden="true"></span>
+              </span>
+            </label>
+            <label class="time-field" for="reviewTimeInput">
+              <span>復習する時刻</span>
+              <input id="reviewTimeInput" type="time" value="09:00" />
+            </label>
+            <p class="form-hint">
+              何日後に復習するかは、これまでどおり覚え具合から自動計算されます。
+              変更した時刻は、次に評価したカードから適用されます。
+            </p>
+          </section>
+
           <button id="openManualButton" class="settings-link-button" type="button">
             <span>マニュアル</span>
             <span aria-hidden="true">›</span>
@@ -298,6 +319,19 @@
             <span>GitHubでプログラムを見る</span>
             <span aria-hidden="true">↗</span>
           </a>
+
+          <section class="setting-block danger-zone" aria-labelledby="dataManagementTitle">
+            <h3 id="dataManagementTitle">データ管理</h3>
+            <p>必要なカードは、削除前にメモへコピーして保存してください。</p>
+            <button id="resetLearningButton" class="danger-outline-button" type="button">
+              学習状況をリセット
+            </button>
+            <p class="danger-help">カードを残し、復習履歴と覚え具合を初期状態へ戻します。</p>
+            <button id="deleteAllCardsButton" class="danger-button" type="button">
+              すべての単語を削除
+            </button>
+            <p class="danger-help">すべてのカードと復習履歴を削除します。</p>
+          </section>
         </div>
         <p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>
       </div>
@@ -306,7 +340,7 @@
         <header class="settings-header manual-header">
           <button id="manualBackButton" class="text-button" type="button">設定へ戻る</button>
           <h2 id="manualTitle">マニュアル</h2>
-          <button class="icon-button" type="button" data-close-settings aria-label="マニュアルを閉じる">
+          <button class="icon-button settings-close-button" type="button" data-close-settings aria-label="マニュアルを閉じる">
             <span aria-hidden="true">×</span>
           </button>
         </header>
@@ -338,6 +372,7 @@
               <li>覚え具合に合わせて「もう一度・難しい・普通・簡単」から選びます。</li>
             </ol>
             <p>選んだ覚え具合によって、次に復習する日が自動的に決まります。期限を待たずに復習したい場合は「自由復習」を使えます。</p>
+            <p>カードを解いていないときは、画面を左右にスワイプして「学習・自由復習・カード管理」を移動できます。問題を表示している間は、誤操作を防ぐためスワイプ移動はできません。</p>
           </section>
 
           <section>
@@ -377,6 +412,27 @@
             <p><a data-github-link target="_blank" rel="noopener noreferrer">プログラムの詳細をGitHubで確認する</a></p>
           </section>
         </article>
+      </div>
+    </dialog>
+
+    <dialog id="dataConfirmDialog" class="delete-dialog data-confirm-dialog" aria-labelledby="dataConfirmTitle">
+      <h2 id="dataConfirmTitle">確認</h2>
+      <p id="dataConfirmDescription" class="delete-warning"></p>
+      <label class="field-label" for="dataConfirmInput">
+        続けるには「<strong id="dataConfirmPhrase"></strong>」と入力してください
+      </label>
+      <input
+        id="dataConfirmInput"
+        class="confirm-input"
+        type="text"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+      />
+      <p id="dataConfirmStatus" class="status-message" role="status" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button id="cancelDataActionButton" class="secondary-button" type="button">キャンセル</button>
+        <button id="confirmDataActionButton" class="danger-button" type="button" disabled>実行する</button>
       </div>
     </dialog>
 

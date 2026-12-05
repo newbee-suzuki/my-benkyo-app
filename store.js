@@ -6,12 +6,22 @@ const STORAGE_KEYS = {
   deletedCardIds: "app:deleted_card_ids",
   soundEnabled: "app:sound_enabled",
   soundVolume: "app:sound_volume",
+  reviewTimeEnabled: "app:review_time_enabled",
+  reviewTime: "app:review_time",
 };
 
 const DEFAULT_SOUND_SETTINGS = Object.freeze({
   enabled: true,
   volume: 30,
 });
+const DEFAULT_REVIEW_TIME_SETTINGS = Object.freeze({
+  enabled: false,
+  time: "09:00",
+});
+
+function isValidTime(value) {
+  return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
 
 function readList(key) {
   try {
@@ -132,7 +142,76 @@ function writeSoundSettings(settings) {
   }
 }
 
+function readReviewTimeSettings() {
+  try {
+    const savedEnabled = localStorage.getItem(STORAGE_KEYS.reviewTimeEnabled);
+    const savedTime = localStorage.getItem(STORAGE_KEYS.reviewTime);
+    return {
+      enabled:
+        savedEnabled === "true"
+          ? true
+          : savedEnabled === "false"
+            ? false
+            : DEFAULT_REVIEW_TIME_SETTINGS.enabled,
+      time: isValidTime(savedTime) ? savedTime : DEFAULT_REVIEW_TIME_SETTINGS.time,
+    };
+  } catch (error) {
+    console.error("復習時刻の設定を読み込めませんでした。", error);
+    throw new Error("復習時刻の設定を読み込めませんでした。");
+  }
+}
+
+function writeReviewTimeSettings(settings) {
+  const keys = [STORAGE_KEYS.reviewTimeEnabled, STORAGE_KEYS.reviewTime];
+  const originals = new Map();
+
+  try {
+    for (const key of keys) {
+      originals.set(key, localStorage.getItem(key));
+    }
+    localStorage.setItem(STORAGE_KEYS.reviewTimeEnabled, String(settings.enabled));
+    localStorage.setItem(STORAGE_KEYS.reviewTime, settings.time);
+  } catch (error) {
+    for (const [key, savedValue] of originals) {
+      try {
+        if (savedValue === null) {
+          localStorage.removeItem(key);
+        } else {
+          localStorage.setItem(key, savedValue);
+        }
+      } catch {
+        // 復元に失敗しても、カードと復習履歴には触れません。
+      }
+    }
+    console.error("復習時刻の設定を保存できませんでした。", error);
+    throw new Error("復習時刻の設定を保存できませんでした。");
+  }
+}
+
 export const localStorageStore = {
+  async getReviewTimeSettings() {
+    return readReviewTimeSettings();
+  },
+
+  async saveReviewTimeSettings(changes) {
+    if (!changes || typeof changes !== "object") {
+      throw new Error("復習時刻の設定が正しくありません。");
+    }
+
+    const current = readReviewTimeSettings();
+    const next = {
+      enabled:
+        typeof changes.enabled === "boolean" ? changes.enabled : current.enabled,
+      time: changes.time === undefined ? current.time : changes.time,
+    };
+    if (!isValidTime(next.time)) {
+      throw new Error("復習時刻を正しく入力してください。");
+    }
+
+    writeReviewTimeSettings(next);
+    return { ...next };
+  },
+
   // 画面側でlocalStorageを直接扱わないよう、操作音の設定も保存層にまとめます。
   async getSoundSettings() {
     return readSoundSettings();
@@ -327,6 +406,39 @@ export const localStorageStore = {
       [STORAGE_KEYS.reviews, reviews.filter((review) => review.card_id !== id)],
       [STORAGE_KEYS.deletedCardIds, nextDeletedCardIds],
     ]);
+  },
+
+  // 全カードと復習履歴を削除し、CSV由来のカードが次回起動時に戻らないようにします。
+  async deleteAllCards() {
+    const cards = readList(STORAGE_KEYS.cards);
+    const deletedCardIds = readList(STORAGE_KEYS.deletedCardIds);
+    const allDeletedIds = [...new Set([...deletedCardIds, ...cards.map((card) => card.id)])];
+
+    writeLists([
+      [STORAGE_KEYS.cards, []],
+      [STORAGE_KEYS.reviews, []],
+      [STORAGE_KEYS.deletedCardIds, allDeletedIds],
+    ]);
+    return cards.length;
+  },
+
+  // 教材内容と登録日時を残し、全カードを「まだ学習していない状態」へ戻します。
+  async resetAllLearningProgress() {
+    const cards = readList(STORAGE_KEYS.cards);
+    const resetAt = new Date().toISOString();
+    const resetCards = cards.map((card) => ({
+      ...card,
+      reps: 0,
+      interval: 0,
+      ease: 2.5,
+      due: resetAt,
+    }));
+
+    writeLists([
+      [STORAGE_KEYS.cards, resetCards],
+      [STORAGE_KEYS.reviews, []],
+    ]);
+    return resetCards.length;
   },
 
   // 評価ボタンを押した記録を1件追加します。

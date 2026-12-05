@@ -1,5 +1,5 @@
-const MORNING_START_HOUR = 5;
-const AFTERNOON_START_HOUR = 12;
+const MORNING_START_HOUR = 6;
+const AFTERNOON_START_HOUR = 14;
 const NIGHT_START_HOUR = 18;
 
 let setupIsComplete = false;

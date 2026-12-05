@@ -8,11 +8,28 @@ const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const MAX_CARDS_PER_SET = 10;
 const MAX_NEW_CARDS_PER_SET = 3;
 const VALID_RATINGS = new Set([1, 3, 4, 5]);
+const TAB_ORDER = ["study", "review", "manage"];
 const SOUND_KIND_BY_RATING = Object.freeze({
   1: "again",
   3: "hard",
   4: "normal",
   5: "easy",
+});
+const DATA_ACTIONS = Object.freeze({
+  resetLearning: {
+    title: "学習状況をリセットしますか？",
+    description:
+      "カードの文章は残ります。復習履歴・復習期限・学習回数・覚えやすさが初期状態に戻ります。",
+    phrase: "リセット",
+    buttonLabel: "学習状況をリセット",
+  },
+  deleteAllCards: {
+    title: "すべての単語を削除しますか？",
+    description:
+      "すべてのカードと復習履歴を削除します。この端末では元に戻せません。",
+    phrase: "すべて削除",
+    buttonLabel: "すべて削除する",
+  },
 });
 
 // 「もう一度」を押したカードを、次のセットまで覚えておく一時リストです。
@@ -24,7 +41,25 @@ const retryCards = new Map();
  * 保存処理は行わず、受け取ったcardも直接変更しません。
  * 3つ目の引数は自動確認用です。通常は省略し、その時点の日時を使います。
  */
-export function scheduleNext(card, rating, now = new Date()) {
+function applyReviewTime(date, reviewTimeSettings) {
+  if (
+    reviewTimeSettings?.enabled !== true ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(reviewTimeSettings.time ?? "")
+  ) {
+    return date;
+  }
+
+  const [hour, minute] = reviewTimeSettings.time.split(":").map(Number);
+  date.setHours(hour, minute, 0, 0);
+  return date;
+}
+
+export function scheduleNext(
+  card,
+  rating,
+  now = new Date(),
+  reviewTimeSettings = { enabled: false, time: "09:00" },
+) {
   if (!card || typeof card !== "object") {
     throw new Error("復習日を計算できませんでした。カードの内容が正しくありません。");
   }
@@ -63,9 +98,10 @@ export function scheduleNext(card, rating, now = new Date()) {
     previousEase +
     (0.1 - distanceFromEasy * (0.08 + distanceFromEasy * 0.02));
   const nextEase = Math.max(1.3, calculatedEase);
-  const nextDue = new Date(
+  const nextDueDate = new Date(
     currentTime.getTime() + nextInterval * DAY_IN_MILLISECONDS,
-  ).toISOString();
+  );
+  const nextDue = applyReviewTime(nextDueDate, reviewTimeSettings).toISOString();
 
   return {
     ...card,
@@ -74,6 +110,22 @@ export function scheduleNext(card, rating, now = new Date()) {
     ease: nextEase,
     due: nextDue,
   };
+}
+
+// 横方向のスワイプだけを判定し、移動先のタブ名を返します。
+export function getSwipeDestination(activeTab, deltaX, deltaY, blocked = false) {
+  if (
+    blocked ||
+    !TAB_ORDER.includes(activeTab) ||
+    Math.abs(deltaX) < 70 ||
+    Math.abs(deltaX) < Math.abs(deltaY) * 1.35
+  ) {
+    return null;
+  }
+
+  const currentIndex = TAB_ORDER.indexOf(activeTab);
+  const nextIndex = deltaX < 0 ? currentIndex + 1 : currentIndex - 1;
+  return TAB_ORDER[nextIndex] ?? null;
 }
 
 // 評価後に呼び出し、「もう一度」のカードだけを次セット用に残します。
@@ -95,6 +147,10 @@ export function updateRetryList(card, rating) {
 // 管理画面で削除したカードが、次セットの一時リストに残らないようにします。
 export function removeFromRetryList(cardId) {
   retryCards.delete(cardId);
+}
+
+export function clearRetryList() {
+  retryCards.clear();
 }
 
 function addWithoutDuplicates(destination, registeredIds, cards, limit) {
@@ -336,6 +392,7 @@ function createReviewId() {
 
 function startBrowserApp() {
   const elements = {
+    appShell: document.querySelector("#appShell"),
     appVersion: document.querySelector("#appVersion"),
     studyArea: document.querySelector("#studyArea"),
     studyControls: document.querySelector("#studyControls"),
@@ -402,10 +459,22 @@ function startBrowserApp() {
     soundVolumeSlider: document.querySelector("#soundVolumeSlider"),
     soundVolumeValue: document.querySelector("#soundVolumeValue"),
     previewSoundButton: document.querySelector("#previewSoundButton"),
+    reviewTimeEnabledToggle: document.querySelector("#reviewTimeEnabledToggle"),
+    reviewTimeInput: document.querySelector("#reviewTimeInput"),
     openManualButton: document.querySelector("#openManualButton"),
     manualBackButton: document.querySelector("#manualBackButton"),
     settingsStatus: document.querySelector("#settingsStatus"),
     githubLinks: [...document.querySelectorAll("[data-github-link]")],
+    resetLearningButton: document.querySelector("#resetLearningButton"),
+    deleteAllCardsButton: document.querySelector("#deleteAllCardsButton"),
+    dataConfirmDialog: document.querySelector("#dataConfirmDialog"),
+    dataConfirmTitle: document.querySelector("#dataConfirmTitle"),
+    dataConfirmDescription: document.querySelector("#dataConfirmDescription"),
+    dataConfirmPhrase: document.querySelector("#dataConfirmPhrase"),
+    dataConfirmInput: document.querySelector("#dataConfirmInput"),
+    dataConfirmStatus: document.querySelector("#dataConfirmStatus"),
+    cancelDataActionButton: document.querySelector("#cancelDataActionButton"),
+    confirmDataActionButton: document.querySelector("#confirmDataActionButton"),
   };
 
   const session = {
@@ -414,6 +483,7 @@ function startBrowserApp() {
     ratingCounts: { 1: 0, 3: 0, 4: 0, 5: 0 },
     mode: "scheduled",
     completionSoundPlayed: false,
+    needsReload: false,
   };
 
   const management = {
@@ -424,6 +494,9 @@ function startBrowserApp() {
   };
 
   let soundSettings = { enabled: true, volume: 30 };
+  let reviewTimeSettings = { enabled: false, time: "09:00" };
+  let pendingDataAction = null;
+  let swipeStart = null;
 
   function setStatus(message = "") {
     elements.statusMessage.textContent = message;
@@ -495,6 +568,38 @@ function startBrowserApp() {
     }
   }
 
+  function renderReviewTimeSettings() {
+    elements.reviewTimeEnabledToggle.checked = reviewTimeSettings.enabled;
+    elements.reviewTimeInput.value = reviewTimeSettings.time;
+    elements.reviewTimeInput.disabled = !reviewTimeSettings.enabled;
+  }
+
+  async function loadReviewTimeSettings() {
+    try {
+      reviewTimeSettings = await store.getReviewTimeSettings();
+      renderReviewTimeSettings();
+      return true;
+    } catch (error) {
+      console.error(error);
+      renderReviewTimeSettings();
+      return false;
+    }
+  }
+
+  async function persistReviewTimeSettings(changes, successMessage) {
+    try {
+      reviewTimeSettings = await store.saveReviewTimeSettings(changes);
+      renderReviewTimeSettings();
+      setSettingsStatus(successMessage);
+      return true;
+    } catch (error) {
+      console.error(error);
+      await loadReviewTimeSettings();
+      setSettingsStatus("復習時刻を保存できませんでした。", true);
+      return false;
+    }
+  }
+
   function showSettingsHome() {
     elements.manualView.hidden = true;
     elements.settingsHomeView.hidden = false;
@@ -504,6 +609,84 @@ function startBrowserApp() {
     elements.settingsHomeView.hidden = true;
     elements.manualView.hidden = false;
     elements.manualView.scrollTop = 0;
+  }
+
+  function resetPageScroll() {
+    if (document.scrollingElement) {
+      document.scrollingElement.scrollTop = 0;
+      document.scrollingElement.scrollLeft = 0;
+    }
+    elements.manageArea.scrollTop = 0;
+  }
+
+  function getActiveTabName() {
+    if (elements.reviewNowButton.classList.contains("is-active")) {
+      return "review";
+    }
+    if (elements.manageTabButton.classList.contains("is-active")) {
+      return "manage";
+    }
+    return "study";
+  }
+
+  function swipeNavigationIsBlocked(target) {
+    const cardIsBeingStudied =
+      !elements.studyArea.hidden &&
+      session.cards.length > 0 &&
+      session.currentIndex < session.cards.length;
+    const dialogIsOpen =
+      elements.settingsDialog.open ||
+      elements.deleteDialog.open ||
+      elements.dataConfirmDialog.open;
+    const targetIsInteractive =
+      target instanceof Element &&
+      Boolean(target.closest("button, a, input, textarea, select, summary, dialog"));
+    return cardIsBeingStudied || dialogIsOpen || targetIsInteractive;
+  }
+
+  function navigateToTab(tabName) {
+    const buttons = {
+      study: elements.studyTabButton,
+      review: elements.reviewNowButton,
+      manage: elements.manageTabButton,
+    };
+    buttons[tabName]?.click();
+  }
+
+  function openDataConfirmation(actionName) {
+    const action = DATA_ACTIONS[actionName];
+    if (!action) {
+      return;
+    }
+
+    pendingDataAction = actionName;
+    elements.dataConfirmTitle.textContent = action.title;
+    elements.dataConfirmDescription.textContent = action.description;
+    elements.dataConfirmPhrase.textContent = action.phrase;
+    elements.dataConfirmInput.value = "";
+    elements.dataConfirmStatus.textContent = "";
+    elements.confirmDataActionButton.textContent = action.buttonLabel;
+    elements.confirmDataActionButton.disabled = true;
+    elements.cancelDataActionButton.disabled = false;
+    elements.dataConfirmDialog.showModal();
+    elements.dataConfirmInput.focus({ preventScroll: true });
+  }
+
+  function closeDataConfirmation() {
+    pendingDataAction = null;
+    elements.dataConfirmInput.value = "";
+    elements.dataConfirmStatus.textContent = "";
+    if (elements.dataConfirmDialog.open) {
+      elements.dataConfirmDialog.close();
+    }
+  }
+
+  function markStudyDataForReload() {
+    clearRetryList();
+    session.cards = [];
+    session.currentIndex = 0;
+    session.ratingCounts = { 1: 0, 3: 0, 4: 0, 5: 0 };
+    session.needsReload = true;
   }
 
   async function copyTextToClipboard(text) {
@@ -698,12 +881,14 @@ function startBrowserApp() {
     elements.resultArea.hidden = true;
     elements.studyControls.hidden = true;
     elements.manageArea.hidden = false;
+    resetPageScroll();
     setActiveTab("manage");
     elements.progress.textContent = "読み込み中";
 
     try {
       await loadManagedCards();
-      elements.manageArea.focus();
+      elements.manageArea.focus({ preventScroll: true });
+      resetPageScroll();
     } catch (error) {
       console.error(error);
       elements.progress.textContent = "読み込み失敗";
@@ -789,6 +974,7 @@ function startBrowserApp() {
     session.ratingCounts = { 1: 0, 3: 0, 4: 0, 5: 0 };
     session.mode = mode;
     session.completionSoundPlayed = false;
+    session.needsReload = false;
 
     if (session.cards.length === 0) {
       showNoCards();
@@ -841,7 +1027,7 @@ function startBrowserApp() {
       setStatus("保存しています…");
 
       try {
-        const updatedCard = scheduleNext(card, rating);
+        const updatedCard = scheduleNext(card, rating, new Date(), reviewTimeSettings);
         await store.saveCard(updatedCard);
         await store.addReview({
           id: createReviewId(),
@@ -876,7 +1062,7 @@ function startBrowserApp() {
   });
 
   elements.studyTabButton.addEventListener("click", async () => {
-    if (session.mode === "scheduled") {
+    if (session.mode === "scheduled" && !session.needsReload) {
       showCurrentStudyState();
       return;
     }
@@ -891,7 +1077,7 @@ function startBrowserApp() {
   });
 
   elements.reviewNowButton.addEventListener("click", async () => {
-    if (session.mode === "manual") {
+    if (session.mode === "manual" && !session.needsReload) {
       showCurrentStudyState();
       return;
     }
@@ -910,14 +1096,55 @@ function startBrowserApp() {
     showManagementScreen();
   });
 
+  elements.appShell.addEventListener("pointerdown", (event) => {
+    if (
+      event.isPrimary === false ||
+      (event.pointerType && event.pointerType !== "touch") ||
+      swipeNavigationIsBlocked(event.target)
+    ) {
+      swipeStart = null;
+      return;
+    }
+
+    swipeStart = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+    };
+  });
+
+  elements.appShell.addEventListener("pointerup", (event) => {
+    if (!swipeStart || event.pointerId !== swipeStart.pointerId) {
+      return;
+    }
+
+    const destination = getSwipeDestination(
+      getActiveTabName(),
+      event.clientX - swipeStart.x,
+      event.clientY - swipeStart.y,
+      swipeNavigationIsBlocked(event.target),
+    );
+    swipeStart = null;
+    if (destination) {
+      navigateToTab(destination);
+    }
+  });
+
+  elements.appShell.addEventListener("pointercancel", () => {
+    swipeStart = null;
+  });
+
   elements.settingsButton.addEventListener("click", async () => {
     showSettingsHome();
     setSettingsStatus();
     if (!elements.settingsDialog.open) {
       elements.settingsDialog.showModal();
     }
-    const loaded = await loadSoundSettings();
-    if (!loaded) {
+    const [soundLoaded, reviewTimeLoaded] = await Promise.all([
+      loadSoundSettings(),
+      loadReviewTimeSettings(),
+    ]);
+    if (!soundLoaded || !reviewTimeLoaded) {
       setSettingsStatus("保存済みの設定を読み込めませんでした。", true);
     }
   });
@@ -969,6 +1196,86 @@ function startBrowserApp() {
       played ? "現在の音量で再生しました。" : "この端末では操作音を再生できませんでした。",
       !played,
     );
+  });
+
+  elements.reviewTimeEnabledToggle.addEventListener("change", async () => {
+    const enabled = elements.reviewTimeEnabledToggle.checked;
+    await persistReviewTimeSettings(
+      { enabled },
+      enabled
+        ? `復習時刻を${reviewTimeSettings.time}にそろえます。`
+        : "復習時刻の指定をOFFにしました。",
+    );
+  });
+
+  elements.reviewTimeInput.addEventListener("change", async () => {
+    const time = elements.reviewTimeInput.value;
+    await persistReviewTimeSettings(
+      { time },
+      `復習時刻を${time}に変更しました。次に評価したカードから適用されます。`,
+    );
+  });
+
+  elements.resetLearningButton.addEventListener("click", () => {
+    openDataConfirmation("resetLearning");
+  });
+
+  elements.deleteAllCardsButton.addEventListener("click", () => {
+    openDataConfirmation("deleteAllCards");
+  });
+
+  elements.dataConfirmInput.addEventListener("input", () => {
+    const action = DATA_ACTIONS[pendingDataAction];
+    elements.confirmDataActionButton.disabled =
+      !action || elements.dataConfirmInput.value !== action.phrase;
+  });
+
+  elements.cancelDataActionButton.addEventListener("click", closeDataConfirmation);
+  elements.dataConfirmDialog.addEventListener("close", () => {
+    pendingDataAction = null;
+    elements.dataConfirmInput.value = "";
+    elements.dataConfirmStatus.textContent = "";
+  });
+
+  elements.confirmDataActionButton.addEventListener("click", async () => {
+    const actionName = pendingDataAction;
+    const action = DATA_ACTIONS[actionName];
+    if (!action || elements.dataConfirmInput.value !== action.phrase) {
+      return;
+    }
+
+    elements.confirmDataActionButton.disabled = true;
+    elements.cancelDataActionButton.disabled = true;
+    elements.dataConfirmInput.disabled = true;
+    elements.dataConfirmStatus.textContent = "処理しています…";
+
+    try {
+      const affectedCount =
+        actionName === "deleteAllCards"
+          ? await store.deleteAllCards()
+          : await store.resetAllLearningProgress();
+      markStudyDataForReload();
+      management.currentPage = 1;
+      resetCardForm();
+      await loadManagedCards();
+      await updateBadge();
+      closeDataConfirmation();
+      setSettingsStatus(
+        actionName === "deleteAllCards"
+          ? `${affectedCount}枚のカードと復習履歴を削除しました。`
+          : `${affectedCount}枚のカードの学習状況をリセットしました。`,
+      );
+    } catch (error) {
+      console.error(error);
+      elements.dataConfirmStatus.textContent =
+        error instanceof Error ? error.message : "処理を完了できませんでした。";
+    } finally {
+      elements.dataConfirmInput.disabled = false;
+      elements.cancelDataActionButton.disabled = false;
+      const currentAction = DATA_ACTIONS[pendingDataAction];
+      elements.confirmDataActionButton.disabled =
+        !currentAction || elements.dataConfirmInput.value !== currentAction.phrase;
+    }
   });
 
   elements.cardForm.addEventListener("submit", async (event) => {
@@ -1198,6 +1505,7 @@ function startBrowserApp() {
   setupTimeBackground();
   setupBadge();
   void loadSoundSettings();
+  void loadReviewTimeSettings();
   initialize();
 }
 
