@@ -128,9 +128,9 @@ export function getSwipeDestination(activeTab, deltaX, deltaY, blocked = false) 
   return TAB_ORDER[nextIndex] ?? null;
 }
 
-// 問題を考えている間と評価の保存中だけ、学習画面のスワイプを止めます。
-export function isStudySwipeBlocked(cardIsActive, answerIsVisible, isSaving = false) {
-  return Boolean((cardIsActive && !answerIsVisible) || isSaving);
+// 問題や答えが表示されていても移動できるよう、評価の保存中だけ止めます。
+export function isStudySwipeBlocked(isSaving = false) {
+  return Boolean(isSaving);
 }
 
 // 評価後に呼び出し、「もう一度」のカードだけを次セット用に残します。
@@ -642,15 +642,7 @@ function startBrowserApp() {
   }
 
   function swipeNavigationIsBlocked(target) {
-    const cardIsActive =
-      !elements.studyArea.hidden &&
-      session.cards.length > 0 &&
-      session.currentIndex < session.cards.length;
-    const studyInteractionIsBlocked = isStudySwipeBlocked(
-      cardIsActive,
-      !elements.answerContent.hidden,
-      session.isSaving,
-    );
+    const studyInteractionIsBlocked = isStudySwipeBlocked(session.isSaving);
     const dialogIsOpen =
       elements.settingsDialog.open ||
       elements.deleteDialog.open ||
