@@ -128,6 +128,11 @@ export function getSwipeDestination(activeTab, deltaX, deltaY, blocked = false) 
   return TAB_ORDER[nextIndex] ?? null;
 }
 
+// 問題を考えている間と評価の保存中だけ、学習画面のスワイプを止めます。
+export function isStudySwipeBlocked(cardIsActive, answerIsVisible, isSaving = false) {
+  return Boolean((cardIsActive && !answerIsVisible) || isSaving);
+}
+
 // 評価後に呼び出し、「もう一度」のカードだけを次セット用に残します。
 export function updateRetryList(card, rating) {
   if (!card || typeof card.id !== "string") {
@@ -484,6 +489,7 @@ function startBrowserApp() {
     mode: "scheduled",
     completionSoundPlayed: false,
     needsReload: false,
+    isSaving: false,
   };
 
   const management = {
@@ -630,10 +636,15 @@ function startBrowserApp() {
   }
 
   function swipeNavigationIsBlocked(target) {
-    const cardIsBeingStudied =
+    const cardIsActive =
       !elements.studyArea.hidden &&
       session.cards.length > 0 &&
       session.currentIndex < session.cards.length;
+    const studyInteractionIsBlocked = isStudySwipeBlocked(
+      cardIsActive,
+      !elements.answerContent.hidden,
+      session.isSaving,
+    );
     const dialogIsOpen =
       elements.settingsDialog.open ||
       elements.deleteDialog.open ||
@@ -641,7 +652,11 @@ function startBrowserApp() {
     const targetIsInteractive =
       target instanceof Element &&
       Boolean(target.closest("button, a, input, textarea, select, summary, dialog"));
-    return cardIsBeingStudied || dialogIsOpen || targetIsInteractive;
+    return (
+      studyInteractionIsBlocked ||
+      dialogIsOpen ||
+      targetIsInteractive
+    );
   }
 
   function navigateToTab(tabName) {
@@ -687,6 +702,7 @@ function startBrowserApp() {
     session.currentIndex = 0;
     session.ratingCounts = { 1: 0, 3: 0, 4: 0, 5: 0 };
     session.needsReload = true;
+    session.isSaving = false;
   }
 
   async function copyTextToClipboard(text) {
@@ -975,6 +991,7 @@ function startBrowserApp() {
     session.mode = mode;
     session.completionSoundPlayed = false;
     session.needsReload = false;
+    session.isSaving = false;
 
     if (session.cards.length === 0) {
       showNoCards();
@@ -1017,12 +1034,13 @@ function startBrowserApp() {
     button.addEventListener("click", async () => {
       const card = session.cards[session.currentIndex];
       const rating = Number(button.dataset.rating);
-      if (!card || !VALID_RATINGS.has(rating)) {
+      if (!card || !VALID_RATINGS.has(rating) || session.isSaving) {
         return;
       }
 
       void playUiSound(SOUND_KIND_BY_RATING[rating]);
 
+      session.isSaving = true;
       setRatingButtonsDisabled(true);
       setStatus("保存しています…");
 
@@ -1043,6 +1061,8 @@ function startBrowserApp() {
         console.error(error);
         setStatus(error instanceof Error ? error.message : "保存中にエラーが起きました。");
         setRatingButtonsDisabled(false);
+      } finally {
+        session.isSaving = false;
       }
     });
   }
