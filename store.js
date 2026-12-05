@@ -4,7 +4,14 @@ const STORAGE_KEYS = {
   cards: "app:cards",
   reviews: "app:reviews",
   deletedCardIds: "app:deleted_card_ids",
+  soundEnabled: "app:sound_enabled",
+  soundVolume: "app:sound_volume",
 };
+
+const DEFAULT_SOUND_SETTINGS = Object.freeze({
+  enabled: true,
+  volume: 30,
+});
 
 function readList(key) {
   try {
@@ -76,7 +83,83 @@ function copy(value) {
   return { ...value };
 }
 
+function readSoundSettings() {
+  try {
+    const savedEnabled = localStorage.getItem(STORAGE_KEYS.soundEnabled);
+    const savedVolumeText = localStorage.getItem(STORAGE_KEYS.soundVolume);
+    const savedVolume = Number(savedVolumeText);
+    return {
+      enabled:
+        savedEnabled === "true"
+          ? true
+          : savedEnabled === "false"
+            ? false
+            : DEFAULT_SOUND_SETTINGS.enabled,
+      volume: savedVolumeText !== null && Number.isFinite(savedVolume)
+        ? Math.min(100, Math.max(0, Math.round(savedVolume)))
+        : DEFAULT_SOUND_SETTINGS.volume,
+    };
+  } catch (error) {
+    console.error("操作音の設定を読み込めませんでした。", error);
+    throw new Error("操作音の設定を読み込めませんでした。");
+  }
+}
+
+function writeSoundSettings(settings) {
+  const keys = [STORAGE_KEYS.soundEnabled, STORAGE_KEYS.soundVolume];
+  const originals = new Map();
+
+  try {
+    for (const key of keys) {
+      originals.set(key, localStorage.getItem(key));
+    }
+    localStorage.setItem(STORAGE_KEYS.soundEnabled, String(settings.enabled));
+    localStorage.setItem(STORAGE_KEYS.soundVolume, String(settings.volume));
+  } catch (error) {
+    for (const [key, savedValue] of originals) {
+      try {
+        if (savedValue === null) {
+          localStorage.removeItem(key);
+        } else {
+          localStorage.setItem(key, savedValue);
+        }
+      } catch {
+        // 設定の復元に失敗しても、カードや学習履歴には触れません。
+      }
+    }
+    console.error("操作音の設定を保存できませんでした。", error);
+    throw new Error("操作音の設定を保存できませんでした。");
+  }
+}
+
 export const localStorageStore = {
+  // 画面側でlocalStorageを直接扱わないよう、操作音の設定も保存層にまとめます。
+  async getSoundSettings() {
+    return readSoundSettings();
+  },
+
+  async saveSoundSettings(changes) {
+    if (!changes || typeof changes !== "object") {
+      throw new Error("操作音の設定が正しくありません。");
+    }
+
+    const current = readSoundSettings();
+    const next = {
+      enabled:
+        typeof changes.enabled === "boolean" ? changes.enabled : current.enabled,
+      volume:
+        changes.volume === undefined
+          ? current.volume
+          : Math.min(100, Math.max(0, Math.round(Number(changes.volume)))),
+    };
+    if (!Number.isFinite(next.volume)) {
+      throw new Error("音量は0〜100の範囲で設定してください。");
+    }
+
+    writeSoundSettings(next);
+    return { ...next };
+  },
+
   // 期限が来ている「復習カード」だけを数えます。
   // 将来のsupabaseStoreにも、同じ名前・同じ数値の戻り値で実装します。
   async countDueCards() {
@@ -86,7 +169,10 @@ export const localStorageStore = {
     const now = Date.now();
 
     return cards.filter(
-      (card) => reviewedCardIds.has(card.id) && Date.parse(card.due) <= now,
+      (card) =>
+        card.is_draft !== true &&
+        reviewedCardIds.has(card.id) &&
+        Date.parse(card.due) <= now,
     ).length;
   },
 
@@ -108,7 +194,12 @@ export const localStorageStore = {
     const now = Date.now();
 
     return cards
-      .filter((card) => reviewedCardIds.has(card.id) && Date.parse(card.due) <= now)
+      .filter(
+        (card) =>
+          card.is_draft !== true &&
+          reviewedCardIds.has(card.id) &&
+          Date.parse(card.due) <= now,
+      )
       .sort((a, b) => {
         const dueDifference = Date.parse(a.due) - Date.parse(b.due);
         return dueDifference || a.id.localeCompare(b.id);
@@ -124,10 +215,23 @@ export const localStorageStore = {
     const reviewedCardIds = new Set(reviews.map((review) => review.card_id));
 
     return cards
-      .filter((card) => !reviewedCardIds.has(card.id))
+      .filter((card) => card.is_draft !== true && !reviewedCardIds.has(card.id))
       .sort((a, b) => {
         const createdDifference = Date.parse(a.created_at) - Date.parse(b.created_at);
         return createdDifference || a.id.localeCompare(b.id);
+      })
+      .slice(0, normalizeLimit(limit))
+      .map(copy);
+  },
+
+  // 期限に関係なく復習するとき、本登録済みカードを期限が近い順で返します。
+  // 将来のsupabaseStoreにも、同じ名前・同じ配列の戻り値で実装します。
+  async getReviewCards(limit) {
+    return readList(STORAGE_KEYS.cards)
+      .filter((card) => card.is_draft !== true)
+      .sort((a, b) => {
+        const dueDifference = Date.parse(a.due) - Date.parse(b.due);
+        return dueDifference || a.id.localeCompare(b.id);
       })
       .slice(0, normalizeLimit(limit))
       .map(copy);
@@ -173,9 +277,26 @@ export const localStorageStore = {
           : previousCard.romanization,
       grammar:
         typeof changes.grammar === "string" ? changes.grammar.trim() : previousCard.grammar,
+      is_draft:
+        typeof changes.is_draft === "boolean"
+          ? changes.is_draft
+          : previousCard.is_draft === true,
     };
 
-    if (updatedContent.foreign === "" || updatedContent.japanese === "") {
+    const hasAnyContent = [
+      updatedContent.foreign,
+      updatedContent.japanese,
+      updatedContent.romanization,
+      updatedContent.grammar,
+    ].some((value) => value !== "");
+
+    if (updatedContent.is_draft && !hasAnyContent) {
+      throw new Error("仮登録する内容を1つ以上入力してください。");
+    }
+    if (
+      !updatedContent.is_draft &&
+      (updatedContent.foreign === "" || updatedContent.japanese === "")
+    ) {
       throw new Error("外国語と日本語訳は必ず入力してください。");
     }
 
@@ -248,6 +369,7 @@ export const localStorageStore = {
         japanese: card.japanese ?? "",
         romanization: card.romanization ?? "",
         grammar: card.grammar ?? "",
+        is_draft: card.is_draft === true,
         reps: 0,
         interval: 0,
         ease: 2.5,

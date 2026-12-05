@@ -1,11 +1,19 @@
 import { store } from "./store.js";
 import { setupBadge, updateBadge } from "./badge.js";
+import { APP_CONFIG } from "./config.js";
+import { configureSound, playUiSound } from "./sound.js";
 import { setupTimeBackground } from "./theme.js";
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const MAX_CARDS_PER_SET = 10;
 const MAX_NEW_CARDS_PER_SET = 3;
 const VALID_RATINGS = new Set([1, 3, 4, 5]);
+const SOUND_KIND_BY_RATING = Object.freeze({
+  1: "again",
+  3: "hard",
+  4: "normal",
+  5: "easy",
+});
 
 // 「もう一度」を押したカードを、次のセットまで覚えておく一時リストです。
 // ページを閉じると消えてよい情報なので、localStorageには保存しません。
@@ -204,6 +212,102 @@ export function parseCsv(csvText) {
   );
 }
 
+function splitPipeRow(text) {
+  const cells = [""];
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    const nextCharacter = text[index + 1];
+    if (character === "\\" && nextCharacter === "n") {
+      cells[cells.length - 1] += "\n";
+      index += 1;
+    } else if (character === "\\" && ["\\", "|"].includes(nextCharacter)) {
+      cells[cells.length - 1] += nextCharacter;
+      index += 1;
+    } else if (character === "|") {
+      cells.push("");
+    } else {
+      cells[cells.length - 1] += character;
+    }
+  }
+  return cells;
+}
+
+function splitBulkRow(text) {
+  return text.includes("\t") ? text.split("\t") : splitPipeRow(text);
+}
+
+function escapeBulkCell(value) {
+  return String(value ?? "")
+    .replaceAll("\\", "\\\\")
+    .replaceAll("|", "\\|")
+    .replace(/\r?\n/g, "\\n");
+}
+
+// メモへ保存し、同じ一括登録欄へ戻せる「|」区切りの文章を作ります。
+export function formatBulkCards(cards) {
+  const safeCards = Array.isArray(cards) ? cards : [];
+  const rows = safeCards.map((card) => {
+    const cells = [card.foreign, card.japanese, card.romanization, card.grammar].map(
+      escapeBulkCell,
+    );
+    while (cells.length > 1 && cells[cells.length - 1] === "") {
+      cells.pop();
+    }
+    return cells.join("|");
+  });
+
+  return ["外国語|日本語訳|読み方|メモ", ...rows].join("\n");
+}
+
+// スマホ向けの「|」区切り、または表計算ソフトのタブ区切りをカードへ変換します。
+export function parseBulkCards(pastedText, limit = 200) {
+  if (typeof pastedText !== "string") {
+    throw new Error("貼り付けた内容を読み取れませんでした。");
+  }
+
+  const rows = pastedText
+    .split(/\r?\n/)
+    .map((text, index) => ({ text, lineNumber: index + 1 }))
+    .filter((row) => row.text.trim() !== "");
+
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const firstCells = splitBulkRow(rows[0].text).map((cell) => cell.trim().toLowerCase());
+  const firstIsHeader =
+    (firstCells[0] === "foreign" && firstCells[1] === "japanese") ||
+    (firstCells[0] === "外国語" && firstCells[1] === "日本語訳");
+  const contentRows = firstIsHeader ? rows.slice(1) : rows;
+
+  if (contentRows.length > limit) {
+    throw new Error(`一度に登録できるのは${limit}枚までです。`);
+  }
+
+  return contentRows.map(({ text, lineNumber }) => {
+    const cells = splitBulkRow(text);
+    if (cells.length > 4) {
+      throw new Error(`${lineNumber}行目の列が多すぎます。4列以内にしてください。`);
+    }
+
+    const [foreign = "", japanese = "", romanization = "", grammar = ""] = cells.map(
+      (cell) => cell.trim(),
+    );
+    if ([foreign, japanese, romanization, grammar].every((value) => value === "")) {
+      throw new Error(`${lineNumber}行目に登録できる内容がありません。`);
+    }
+
+    return {
+      foreign,
+      japanese,
+      romanization,
+      grammar,
+      is_draft: foreign === "" || japanese === "",
+    };
+  });
+}
+
 // カード一覧を10枚ずつに分けます。保存処理とは無関係な表示専用の関数です。
 export function paginateCards(cards, requestedPage, pageSize = 10) {
   const safeCards = Array.isArray(cards) ? cards : [];
@@ -238,6 +342,7 @@ function startBrowserApp() {
     resultArea: document.querySelector("#resultArea"),
     manageArea: document.querySelector("#manageArea"),
     studyTabButton: document.querySelector("#studyTabButton"),
+    reviewNowButton: document.querySelector("#reviewNowButton"),
     manageTabButton: document.querySelector("#manageTabButton"),
     progress: document.querySelector("#progress"),
     foreignText: document.querySelector("#foreignText"),
@@ -268,7 +373,14 @@ function startBrowserApp() {
     romanizationInput: document.querySelector("#romanizationInput"),
     grammarInput: document.querySelector("#grammarInput"),
     cancelEditButton: document.querySelector("#cancelEditButton"),
+    saveDraftButton: document.querySelector("#saveDraftButton"),
     saveCardButton: document.querySelector("#saveCardButton"),
+    bulkImportPanel: document.querySelector("#bulkImportPanel"),
+    bulkImportForm: document.querySelector("#bulkImportForm"),
+    bulkInput: document.querySelector("#bulkInput"),
+    importBulkButton: document.querySelector("#importBulkButton"),
+    copyAllCardsButton: document.querySelector("#copyAllCardsButton"),
+    bulkStatus: document.querySelector("#bulkStatus"),
     manageStatus: document.querySelector("#manageStatus"),
     cardList: document.querySelector("#cardList"),
     cardListTitle: document.querySelector("#cardListTitle"),
@@ -281,12 +393,27 @@ function startBrowserApp() {
     deleteDialogStatus: document.querySelector("#deleteDialogStatus"),
     cancelDeleteButton: document.querySelector("#cancelDeleteButton"),
     confirmDeleteButton: document.querySelector("#confirmDeleteButton"),
+    settingsButton: document.querySelector("#settingsButton"),
+    settingsDialog: document.querySelector("#settingsDialog"),
+    settingsHomeView: document.querySelector("#settingsHomeView"),
+    manualView: document.querySelector("#manualView"),
+    closeSettingsButtons: [...document.querySelectorAll("[data-close-settings]")],
+    soundEnabledToggle: document.querySelector("#soundEnabledToggle"),
+    soundVolumeSlider: document.querySelector("#soundVolumeSlider"),
+    soundVolumeValue: document.querySelector("#soundVolumeValue"),
+    previewSoundButton: document.querySelector("#previewSoundButton"),
+    openManualButton: document.querySelector("#openManualButton"),
+    manualBackButton: document.querySelector("#manualBackButton"),
+    settingsStatus: document.querySelector("#settingsStatus"),
+    githubLinks: [...document.querySelectorAll("[data-github-link]")],
   };
 
   const session = {
     cards: [],
     currentIndex: 0,
     ratingCounts: { 1: 0, 3: 0, 4: 0, 5: 0 },
+    mode: "scheduled",
+    completionSoundPlayed: false,
   };
 
   const management = {
@@ -295,6 +422,8 @@ function startBrowserApp() {
     pendingDeleteId: null,
     currentPage: 1,
   };
+
+  let soundSettings = { enabled: true, volume: 30 };
 
   function setStatus(message = "") {
     elements.statusMessage.textContent = message;
@@ -308,10 +437,14 @@ function startBrowserApp() {
 
   function setActiveTab(tabName) {
     const studyIsActive = tabName === "study";
+    const reviewIsActive = tabName === "review";
+    const manageIsActive = tabName === "manage";
     elements.studyTabButton.classList.toggle("is-active", studyIsActive);
     elements.studyTabButton.setAttribute("aria-pressed", String(studyIsActive));
-    elements.manageTabButton.classList.toggle("is-active", !studyIsActive);
-    elements.manageTabButton.setAttribute("aria-pressed", String(!studyIsActive));
+    elements.reviewNowButton.classList.toggle("is-active", reviewIsActive);
+    elements.reviewNowButton.setAttribute("aria-pressed", String(reviewIsActive));
+    elements.manageTabButton.classList.toggle("is-active", manageIsActive);
+    elements.manageTabButton.setAttribute("aria-pressed", String(manageIsActive));
   }
 
   function setManageStatus(message = "", isError = false) {
@@ -319,12 +452,92 @@ function startBrowserApp() {
     elements.manageStatus.classList.toggle("is-error", isError);
   }
 
+  function setBulkStatus(message = "", isError = false) {
+    elements.bulkStatus.textContent = message;
+    elements.bulkStatus.classList.toggle("is-error", isError);
+  }
+
+  function setSettingsStatus(message = "", isError = false) {
+    elements.settingsStatus.textContent = message;
+    elements.settingsStatus.classList.toggle("is-error", isError);
+  }
+
+  function renderSoundSettings() {
+    elements.soundEnabledToggle.checked = soundSettings.enabled;
+    elements.soundVolumeSlider.value = String(soundSettings.volume);
+    elements.soundVolumeValue.textContent = `${soundSettings.volume}%`;
+    configureSound(soundSettings);
+  }
+
+  async function loadSoundSettings() {
+    try {
+      soundSettings = await store.getSoundSettings();
+      renderSoundSettings();
+      return true;
+    } catch (error) {
+      console.error(error);
+      renderSoundSettings();
+      return false;
+    }
+  }
+
+  async function persistSoundSettings(changes, successMessage) {
+    try {
+      soundSettings = await store.saveSoundSettings(changes);
+      renderSoundSettings();
+      setSettingsStatus(successMessage);
+      return true;
+    } catch (error) {
+      console.error(error);
+      await loadSoundSettings();
+      setSettingsStatus("設定を保存できませんでした。", true);
+      return false;
+    }
+  }
+
+  function showSettingsHome() {
+    elements.manualView.hidden = true;
+    elements.settingsHomeView.hidden = false;
+  }
+
+  function showManual() {
+    elements.settingsHomeView.hidden = true;
+    elements.manualView.hidden = false;
+    elements.manualView.scrollTop = 0;
+  }
+
+  async function copyTextToClipboard(text) {
+    let clipboardError;
+    if (globalThis.navigator?.clipboard?.writeText) {
+      try {
+        await globalThis.navigator.clipboard.writeText(text);
+        return;
+      } catch (error) {
+        clipboardError = error;
+      }
+    }
+
+    const helper = document.createElement("textarea");
+    helper.value = text;
+    helper.setAttribute("readonly", "");
+    helper.style.position = "fixed";
+    helper.style.opacity = "0";
+    document.body.append(helper);
+    helper.select();
+    const copied = document.execCommand?.("copy") === true;
+    helper.remove();
+
+    if (!copied) {
+      throw clipboardError ?? new Error("クリップボードを利用できません。");
+    }
+  }
+
   function showStudyScreen() {
     elements.resultArea.hidden = true;
     elements.manageArea.hidden = true;
     elements.studyArea.hidden = false;
     elements.studyControls.hidden = false;
-    setActiveTab("study");
+    setActiveTab(session.mode === "manual" ? "review" : "study");
   }
 
   function showResultScreen() {
@@ -339,9 +552,15 @@ function startBrowserApp() {
     elements.studyControls.hidden = true;
     elements.manageArea.hidden = true;
     elements.resultArea.hidden = false;
-    setActiveTab("study");
+    elements.nextSetButton.textContent =
+      session.mode === "manual" ? "もう一度自由復習" : "次のセットを始める";
+    setActiveTab(session.mode === "manual" ? "review" : "study");
     elements.resultArea.focus?.();
     void updateBadge();
+    if (!session.completionSoundPlayed) {
+      session.completionSoundPlayed = true;
+      globalThis.setTimeout(() => void playUiSound("complete"), 100);
+    }
   }
 
   function resetCardForm() {
@@ -350,7 +569,9 @@ function startBrowserApp() {
     elements.cardFormPanel.open = false;
     elements.cardFormSummaryLabel.textContent = "新しいカードを登録";
     elements.formTitle.textContent = "新しいカード";
-    elements.saveCardButton.textContent = "カードを登録";
+    elements.saveDraftButton.textContent = "仮登録";
+    elements.saveDraftButton.hidden = false;
+    elements.saveCardButton.textContent = "本登録";
     elements.cancelEditButton.hidden = true;
   }
 
@@ -358,8 +579,10 @@ function startBrowserApp() {
     management.editingCardId = card.id;
     elements.cardFormPanel.open = true;
     elements.cardFormSummaryLabel.textContent = "カードを編集";
-    elements.formTitle.textContent = "カードを編集";
-    elements.saveCardButton.textContent = "変更を保存";
+    elements.formTitle.textContent = card.is_draft ? "仮登録カードを編集" : "カードを編集";
+    elements.saveDraftButton.textContent = "仮登録のまま保存";
+    elements.saveDraftButton.hidden = card.is_draft !== true;
+    elements.saveCardButton.textContent = card.is_draft ? "本登録して保存" : "変更を保存";
     elements.cancelEditButton.hidden = false;
     elements.foreignInput.value = card.foreign;
     elements.japaneseInput.value = card.japanese;
@@ -372,7 +595,8 @@ function startBrowserApp() {
 
   function openDeleteDialog(card) {
     management.pendingDeleteId = card.id;
-    elements.deleteCardPreview.textContent = card.foreign;
+    elements.deleteCardPreview.textContent =
+      card.foreign || card.japanese || card.romanization || card.grammar || "仮登録カード";
     elements.deleteDialogStatus.textContent = "";
     elements.confirmDeleteButton.disabled = false;
     elements.deleteDialog.showModal();
@@ -381,14 +605,24 @@ function startBrowserApp() {
   function createCardItem(card) {
     const article = document.createElement("article");
     article.className = "card-item";
+    article.classList.toggle("is-draft", card.is_draft === true);
+
+    if (card.is_draft === true) {
+      const draftBadge = document.createElement("span");
+      draftBadge.className = "draft-badge";
+      draftBadge.textContent = "仮登録";
+      article.append(draftBadge);
+    }
 
     const foreign = document.createElement("p");
     foreign.className = "card-item-foreign";
-    foreign.textContent = card.foreign;
+    foreign.textContent = card.foreign || "（外国語は未入力）";
+    foreign.classList.toggle("is-missing", !card.foreign);
 
     const japanese = document.createElement("p");
     japanese.className = "card-item-japanese";
-    japanese.textContent = card.japanese;
+    japanese.textContent = card.japanese || "（日本語訳は未入力）";
+    japanese.classList.toggle("is-missing", !card.japanese);
 
     article.append(foreign, japanese);
 
@@ -429,7 +663,9 @@ function startBrowserApp() {
   function renderManagedCards() {
     const page = paginateCards(management.cards, management.currentPage, 10);
     management.currentPage = page.currentPage;
-    elements.cardCount.textContent = `${management.cards.length}枚`;
+    const draftCount = management.cards.filter((card) => card.is_draft === true).length;
+    elements.cardCount.textContent =
+      draftCount > 0 ? `${management.cards.length}枚（仮${draftCount}）` : `${management.cards.length}枚`;
     elements.cardList.replaceChildren();
 
     if (management.cards.length === 0) {
@@ -527,20 +763,32 @@ function startBrowserApp() {
   function showNoCards() {
     showStudyScreen();
     elements.progress.textContent = "0 / 0";
-    elements.foreignText.textContent = "現在学習できるカードはありません";
+    elements.foreignText.textContent =
+      session.mode === "manual"
+        ? "本登録済みのカードはありません"
+        : "現在学習できるカードはありません";
     elements.answerContent.hidden = true;
     elements.showAnswerButton.hidden = true;
     elements.ratingControls.hidden = true;
     elements.studyControls.hidden = true;
-    setStatus();
+    setStatus(
+      session.mode === "manual"
+        ? "カードを本登録すると自由復習できます。"
+        : "期限前でも「自由復習」から学習できます。",
+    );
   }
 
-  async function beginSet() {
+  async function beginSet(mode = "scheduled") {
     // 読み込みに失敗したとき前の結果画面を残せるよう、先に一時変数へ入れます。
-    const nextCards = await buildStudySet();
+    const nextCards =
+      mode === "manual"
+        ? await store.getReviewCards(MAX_CARDS_PER_SET)
+        : await buildStudySet();
     session.cards = nextCards;
     session.currentIndex = 0;
     session.ratingCounts = { 1: 0, 3: 0, 4: 0, 5: 0 };
+    session.mode = mode;
+    session.completionSoundPlayed = false;
 
     if (session.cards.length === 0) {
       showNoCards();
@@ -559,7 +807,7 @@ function startBrowserApp() {
 
       const importedCards = parseCsv(await response.text());
       await store.importCards(importedCards);
-      await beginSet();
+      await beginSet("scheduled");
     } catch (error) {
       console.error(error);
       elements.progress.textContent = "読み込み失敗";
@@ -573,6 +821,7 @@ function startBrowserApp() {
   }
 
   elements.showAnswerButton.addEventListener("click", () => {
+    void playUiSound("answer");
     elements.answerContent.hidden = false;
     elements.showAnswerButton.hidden = true;
     elements.ratingControls.hidden = false;
@@ -585,6 +834,8 @@ function startBrowserApp() {
       if (!card || !VALID_RATINGS.has(rating)) {
         return;
       }
+
+      void playUiSound(SOUND_KIND_BY_RATING[rating]);
 
       setRatingButtonsDisabled(true);
       setStatus("保存しています…");
@@ -615,7 +866,7 @@ function startBrowserApp() {
     elements.resultStatus.textContent = "次のカードを準備しています…";
 
     try {
-      await beginSet();
+      await beginSet(session.mode);
     } catch (error) {
       console.error(error);
       elements.resultStatus.textContent =
@@ -624,31 +875,134 @@ function startBrowserApp() {
     }
   });
 
-  elements.studyTabButton.addEventListener("click", () => {
-    showCurrentStudyState();
+  elements.studyTabButton.addEventListener("click", async () => {
+    if (session.mode === "scheduled") {
+      showCurrentStudyState();
+      return;
+    }
+
+    elements.progress.textContent = "準備中";
+    try {
+      await beginSet("scheduled");
+    } catch (error) {
+      console.error(error);
+      setStatus(error instanceof Error ? error.message : "学習を開始できませんでした。");
+    }
+  });
+
+  elements.reviewNowButton.addEventListener("click", async () => {
+    if (session.mode === "manual") {
+      showCurrentStudyState();
+      return;
+    }
+
+    elements.progress.textContent = "準備中";
+    setActiveTab("review");
+    try {
+      await beginSet("manual");
+    } catch (error) {
+      console.error(error);
+      setStatus(error instanceof Error ? error.message : "自由復習を開始できませんでした。");
+    }
   });
 
   elements.manageTabButton.addEventListener("click", () => {
     showManagementScreen();
   });
 
+  elements.settingsButton.addEventListener("click", async () => {
+    showSettingsHome();
+    setSettingsStatus();
+    if (!elements.settingsDialog.open) {
+      elements.settingsDialog.showModal();
+    }
+    const loaded = await loadSoundSettings();
+    if (!loaded) {
+      setSettingsStatus("保存済みの設定を読み込めませんでした。", true);
+    }
+  });
+
+  for (const button of elements.closeSettingsButtons) {
+    button.addEventListener("click", () => elements.settingsDialog.close());
+  }
+
+  elements.settingsDialog.addEventListener("close", showSettingsHome);
+  elements.openManualButton.addEventListener("click", showManual);
+  elements.manualBackButton.addEventListener("click", showSettingsHome);
+
+  elements.soundEnabledToggle.addEventListener("change", async () => {
+    const enabled = elements.soundEnabledToggle.checked;
+    await persistSoundSettings(
+      { enabled },
+      enabled ? "操作音をONにしました。" : "操作音をOFFにしました。",
+    );
+  });
+
+  elements.soundVolumeSlider.addEventListener("input", () => {
+    soundSettings = {
+      ...soundSettings,
+      volume: Number(elements.soundVolumeSlider.value),
+    };
+    elements.soundVolumeValue.textContent = `${soundSettings.volume}%`;
+    configureSound(soundSettings);
+  });
+
+  elements.soundVolumeSlider.addEventListener("change", async () => {
+    await persistSoundSettings(
+      { volume: Number(elements.soundVolumeSlider.value) },
+      `音量を${elements.soundVolumeSlider.value}%にしました。`,
+    );
+  });
+
+  elements.previewSoundButton.addEventListener("click", async () => {
+    if (!soundSettings.enabled) {
+      setSettingsStatus("試聴するには操作音をONにしてください。", true);
+      return;
+    }
+    if (soundSettings.volume === 0) {
+      setSettingsStatus("音量が0%です。スライダーを上げてください。", true);
+      return;
+    }
+
+    const played = await playUiSound("preview");
+    setSettingsStatus(
+      played ? "現在の音量で再生しました。" : "この端末では操作音を再生できませんでした。",
+      !played,
+    );
+  });
+
   elements.cardForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const saveAsDraft = event.submitter === elements.saveDraftButton;
 
     const changes = {
       foreign: elements.foreignInput.value.trim(),
       japanese: elements.japaneseInput.value.trim(),
       romanization: elements.romanizationInput.value.trim(),
       grammar: elements.grammarInput.value.trim(),
+      is_draft: saveAsDraft,
     };
 
-    if (changes.foreign === "" || changes.japanese === "") {
+    const hasAnyContent = [
+      changes.foreign,
+      changes.japanese,
+      changes.romanization,
+      changes.grammar,
+    ].some((value) => value !== "");
+
+    if (saveAsDraft && !hasAnyContent) {
+      setManageStatus("仮登録する内容を1つ以上入力してください。", true);
+      elements.foreignInput.focus();
+      return;
+    }
+    if (!saveAsDraft && (changes.foreign === "" || changes.japanese === "")) {
       setManageStatus("外国語と日本語訳は必ず入力してください。", true);
       (changes.foreign === "" ? elements.foreignInput : elements.japaneseInput).focus();
       return;
     }
 
     elements.saveCardButton.disabled = true;
+    elements.saveDraftButton.disabled = true;
     elements.cancelEditButton.disabled = true;
     setManageStatus("保存しています…");
 
@@ -657,7 +1011,9 @@ function startBrowserApp() {
       if (management.editingCardId) {
         const updatedCard = await store.updateCard(management.editingCardId, changes);
         updateActiveSetCard(updatedCard);
-        successMessage = "カードを更新しました。学習状況と復習履歴は保持されています。";
+        successMessage = saveAsDraft
+          ? "仮登録の内容を更新しました。"
+          : "カードを更新しました。学習状況と復習履歴は保持されています。";
       } else {
         if (!globalThis.crypto?.randomUUID) {
           throw new Error("このブラウザではカードIDを安全に作成できません。");
@@ -676,7 +1032,9 @@ function startBrowserApp() {
           throw new Error("カードを登録できませんでした。もう一度お試しください。");
         }
         management.currentPage = 1;
-        successMessage = "カードを登録しました。次のセットから学習できます。";
+        successMessage = saveAsDraft
+          ? "仮登録しました。完成後に本登録すると学習へ追加されます。"
+          : "カードを登録しました。次のセットから学習できます。";
       }
 
       resetCardForm();
@@ -690,6 +1048,7 @@ function startBrowserApp() {
       );
     } finally {
       elements.saveCardButton.disabled = false;
+      elements.saveDraftButton.disabled = false;
       elements.cancelEditButton.disabled = false;
     }
   });
@@ -697,6 +1056,87 @@ function startBrowserApp() {
   elements.cancelEditButton.addEventListener("click", () => {
     resetCardForm();
     setManageStatus("編集を取り消しました。");
+  });
+
+  elements.bulkImportForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    let pastedCards;
+    try {
+      pastedCards = parseBulkCards(elements.bulkInput.value);
+    } catch (error) {
+      setBulkStatus(
+        error instanceof Error ? error.message : "貼り付けた内容を確認できませんでした。",
+        true,
+      );
+      return;
+    }
+
+    if (pastedCards.length === 0) {
+      setBulkStatus("登録するカードを貼り付けてください。", true);
+      elements.bulkInput.focus();
+      return;
+    }
+    if (!globalThis.crypto?.randomUUID) {
+      setBulkStatus("このブラウザではカードIDを安全に作成できません。", true);
+      return;
+    }
+
+    const cardsToImport = pastedCards.map((card) => ({
+      id: globalThis.crypto.randomUUID(),
+      ...card,
+    }));
+    const draftCount = cardsToImport.filter((card) => card.is_draft).length;
+
+    elements.importBulkButton.disabled = true;
+    setBulkStatus(`${cardsToImport.length}枚を保存しています…`);
+
+    try {
+      const addedCount = await store.importCards(cardsToImport);
+      if (addedCount !== cardsToImport.length) {
+        throw new Error("一部のカードを登録できませんでした。もう一度お試しください。");
+      }
+
+      management.currentPage = 1;
+      elements.bulkInput.value = "";
+      await loadManagedCards();
+      setBulkStatus(
+        draftCount > 0
+          ? `${addedCount}枚を登録しました（うち仮登録${draftCount}枚）。`
+          : `${addedCount}枚を登録しました。次のセットから学習できます。`,
+      );
+    } catch (error) {
+      console.error(error);
+      setBulkStatus(
+        error instanceof Error ? error.message : "一括登録できませんでした。",
+        true,
+      );
+    } finally {
+      elements.importBulkButton.disabled = false;
+    }
+  });
+
+  elements.copyAllCardsButton.addEventListener("click", async () => {
+    elements.copyAllCardsButton.disabled = true;
+    setBulkStatus("コピーするカードを準備しています…");
+
+    try {
+      const cards = await store.getAllCards();
+      if (cards.length === 0) {
+        setBulkStatus("コピーできるカードがありません。", true);
+        return;
+      }
+
+      await copyTextToClipboard(formatBulkCards(cards));
+      setBulkStatus(
+        `${cards.length}枚をコピーしました。メモアプリを開いて貼り付けてください。`,
+      );
+    } catch (error) {
+      console.error(error);
+      setBulkStatus("コピーできませんでした。ブラウザの許可を確認してください。", true);
+    } finally {
+      elements.copyAllCardsButton.disabled = false;
+    }
   });
 
   elements.previousPageButton.addEventListener("click", () => {
@@ -752,8 +1192,12 @@ function startBrowserApp() {
   });
 
   elements.appVersion.textContent = `v${globalThis.APP_VERSION ?? "-"}`;
+  for (const link of elements.githubLinks) {
+    link.href = APP_CONFIG.githubRepositoryUrl;
+  }
   setupTimeBackground();
   setupBadge();
+  void loadSoundSettings();
   initialize();
 }
 

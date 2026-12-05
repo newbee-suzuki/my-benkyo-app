@@ -23,6 +23,9 @@
           <button id="studyTabButton" class="view-tab is-active" type="button" aria-pressed="true">
             学習
           </button>
+          <button id="reviewNowButton" class="view-tab" type="button" aria-pressed="false">
+            自由復習
+          </button>
           <button id="manageTabButton" class="view-tab" type="button" aria-pressed="false">
             カード管理
           </button>
@@ -94,7 +97,20 @@
               <p class="result-kicker">カード管理</p>
               <h1 id="manageTitle">カードを管理</h1>
             </div>
-            <p id="cardCount" class="card-count">0枚</p>
+            <div class="manage-heading-actions">
+              <p id="cardCount" class="card-count">0枚</p>
+              <button
+                id="settingsButton"
+                class="icon-button"
+                type="button"
+                aria-label="設定を開く"
+                title="設定"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 8.25A3.75 3.75 0 1 0 12 15.75 3.75 3.75 0 0 0 12 8.25Zm9 3.75-2.15-1.24c.04-.25.06-.5.06-.76s-.02-.51-.06-.76L21 8l-2-3.46-2.16 1.24a7.2 7.2 0 0 0-1.32-.76V2.54h-4v2.48c-.47.2-.91.46-1.32.76L8.04 4.54 6 8l2.15 1.24c-.04.25-.06.5-.06.76s.02.51.06.76L6 12l2.04 3.46 2.16-1.24c.41.3.85.56 1.32.76v2.48h4v-2.48c.47-.2.91-.46 1.32-.76L19 15.46 21 12Z" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <details id="cardFormPanel" class="card-form-panel">
@@ -107,12 +123,12 @@
               <h2 id="formTitle">新しいカード</h2>
 
               <label class="field-label" for="foreignInput">
-                外国語 <span class="required-mark">必須</span>
+                外国語 <span class="required-mark">本登録では必須</span>
               </label>
               <textarea id="foreignInput" name="foreign" rows="2" maxlength="500" required></textarea>
 
               <label class="field-label" for="japaneseInput">
-                日本語訳 <span class="required-mark">必須</span>
+                日本語訳 <span class="required-mark">本登録では必須</span>
               </label>
               <textarea id="japaneseInput" name="japanese" rows="2" maxlength="500" required></textarea>
 
@@ -122,13 +138,68 @@
               <label class="field-label" for="grammarInput">文法・活用などのメモ</label>
               <textarea id="grammarInput" name="grammar" rows="3" maxlength="2000"></textarea>
 
+              <p class="form-hint">
+                単語か意味の片方だけでも仮登録できます。仮登録中のカードは学習に出ません。
+              </p>
+
               <div class="form-actions">
                 <button id="cancelEditButton" class="secondary-button" type="button" hidden>
                   編集をやめる
                 </button>
-                <button id="saveCardButton" class="primary-button" type="submit">
-                  カードを登録
+                <button
+                  id="saveDraftButton"
+                  class="secondary-button draft-button"
+                  type="submit"
+                  formnovalidate
+                >
+                  仮登録
                 </button>
+                <button id="saveCardButton" class="primary-button" type="submit">
+                  本登録
+                </button>
+              </div>
+            </form>
+          </details>
+
+          <details id="bulkImportPanel" class="card-form-panel bulk-import-panel">
+            <summary>
+              <span>まとめて貼り付け</span>
+              <span class="summary-hint">スマホ・表計算対応</span>
+            </summary>
+
+            <form id="bulkImportForm" class="card-form bulk-import-form">
+              <h2>コピー＆ペーストで一括登録</h2>
+              <p class="form-hint">
+                1行を1枚として、左から「外国語・日本語訳・読み方・メモ」の順に貼り付けます。
+                スマホでは「|」、Excelなどから貼り付ける場合はタブで区切ります。
+                最初の2項目だけでも登録できます。
+              </p>
+              <textarea
+                id="bulkInput"
+                rows="8"
+                maxlength="200000"
+                aria-label="一括登録するカード"
+                placeholder="入力する順番（1行＝1枚）&#10;外国語|日本語訳|読み方（任意）|メモ（任意）&#10;&#10;入力例&#10;안녕하세요.|こんにちは。|annyeonghaseyo|あいさつ&#10;감사합니다.|ありがとうございます。"
+              ></textarea>
+              <p class="form-hint">
+                外国語か日本語訳が空欄の行は仮登録になります。1回につき最大200枚です。
+              </p>
+              <button id="importBulkButton" class="primary-button" type="submit">
+                貼り付けたカードを登録
+              </button>
+              <p id="bulkStatus" class="manage-status bulk-status" role="status" aria-live="polite"></p>
+
+              <div class="bulk-export">
+                <p class="form-hint">
+                  登録済みカードの教材内容を、メモへ貼り付けられる形でコピーします。
+                  学習状況と復習履歴は含まれません。
+                </p>
+                <button id="copyAllCardsButton" class="secondary-button" type="button">
+                  登録済みカードをすべてコピー
+                </button>
+                <p class="form-hint">
+                  メモから戻す場合は、上の欄へ貼り付けます。既存カードが残っていると重複します。
+                </p>
               </div>
             </form>
           </details>
@@ -180,6 +251,132 @@
       <div class="dialog-actions">
         <button id="cancelDeleteButton" class="secondary-button" type="button">キャンセル</button>
         <button id="confirmDeleteButton" class="danger-button" type="button">削除する</button>
+      </div>
+    </dialog>
+
+    <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsTitle">
+      <div id="settingsHomeView" class="settings-view">
+        <header class="settings-header">
+          <div>
+            <p class="result-kicker">アプリ設定</p>
+            <h2 id="settingsTitle">設定</h2>
+          </div>
+          <button class="icon-button" type="button" data-close-settings aria-label="設定を閉じる">
+            <span aria-hidden="true">×</span>
+          </button>
+        </header>
+
+        <div class="settings-list">
+          <label class="setting-row" for="soundEnabledToggle">
+            <span>
+              <strong>操作音</strong>
+              <small>学習ボタンを押したときに音を鳴らします</small>
+            </span>
+            <span class="switch-control">
+              <input id="soundEnabledToggle" type="checkbox" role="switch" />
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+
+          <section class="setting-block" aria-labelledby="volumeLabel">
+            <div class="volume-heading">
+              <label id="volumeLabel" for="soundVolumeSlider">音量</label>
+              <output id="soundVolumeValue" for="soundVolumeSlider">30%</output>
+            </div>
+            <input id="soundVolumeSlider" type="range" min="0" max="100" step="1" value="30" />
+            <button id="previewSoundButton" class="secondary-button" type="button">
+              操作音を試聴
+            </button>
+          </section>
+
+          <button id="openManualButton" class="settings-link-button" type="button">
+            <span>マニュアル</span>
+            <span aria-hidden="true">›</span>
+          </button>
+
+          <a class="settings-link-button" data-github-link target="_blank" rel="noopener noreferrer">
+            <span>GitHubでプログラムを見る</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        <p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>
+      </div>
+
+      <div id="manualView" class="settings-view manual-view" hidden>
+        <header class="settings-header manual-header">
+          <button id="manualBackButton" class="text-button" type="button">設定へ戻る</button>
+          <h2 id="manualTitle">マニュアル</h2>
+          <button class="icon-button" type="button" data-close-settings aria-label="マニュアルを閉じる">
+            <span aria-hidden="true">×</span>
+          </button>
+        </header>
+
+        <article class="manual-content" aria-labelledby="manualTitle">
+          <section>
+            <h3>どのようなアプリ？</h3>
+            <p>「ことばカード」は、外国語の勉強を応援する無料のWebアプリです。暇なときや空き時間に、自分のペースで復習できます。アカウント登録は必要ありません。</p>
+            <p>発音の読み上げには対応していません m(__)m</p>
+            <p>スマートフォンのホーム画面へ追加して使うのがおすすめです。対応端末では、通知を許可するとアイコンに復習件数を表示できます。アプリを閉じている間の自動更新は保証されません。</p>
+            <p>「|」と改行を使えば、複数のカードも簡単にまとめて登録できます。</p>
+          </section>
+
+          <section>
+            <h3>おすすめの使い方</h3>
+            <ul>
+              <li>単語だけでなく、短い例文も登録してみましょう。</li>
+              <li>「自由復習」を使い、自分の好きなタイミングで復習しましょう。</li>
+              <li>ホーム画面へ追加して、いつでもすぐに学習できるようにしましょう。</li>
+              <li>YouTube動画や教科書に出てきた例文を登録すると、身近な表現を覚えられます。</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>学習方法</h3>
+            <ol>
+              <li>表示された問題の意味を頭の中で考えます。</li>
+              <li>「答えを見る」を押して答えを確認します。</li>
+              <li>覚え具合に合わせて「もう一度・難しい・普通・簡単」から選びます。</li>
+            </ol>
+            <p>選んだ覚え具合によって、次に復習する日が自動的に決まります。期限を待たずに復習したい場合は「自由復習」を使えます。</p>
+          </section>
+
+          <section>
+            <h3>カードの登録方法</h3>
+            <p>「カード管理」から「新しいカードを登録」を開きます。</p>
+            <dl class="manual-terms">
+              <div><dt>外国語</dt><dd>覚えたい単語や例文</dd></div>
+              <div><dt>日本語訳</dt><dd>単語や例文の意味</dd></div>
+              <div><dt>発音の補助</dt><dd>読み方を自分が分かりやすい文字で記録（省略できます）</dd></div>
+              <div><dt>文法・活用などのメモ</dt><dd>覚えておきたい説明（省略できます）</dd></div>
+            </dl>
+            <p>まとめて登録するときは、各項目を半角の「|」で区切り、1カードごとに改行します。</p>
+            <pre class="manual-example">안녕하세요.|こんにちは。|annyeonghaseyo|あいさつ
+감사합니다.|ありがとうございます。</pre>
+            <p>順番は「外国語 | 日本語訳 | 発音の補助 | メモ」です。最初の2項目だけでも登録でき、どちらかが空欄の場合は仮登録になります。1回につき最大200枚です。</p>
+          </section>
+
+          <section>
+            <h3>iPhoneのホーム画面へ追加</h3>
+            <ol>
+              <li>Safariでこのアプリを開きます。</li>
+              <li>画面下の共有ボタン（四角から上向き矢印が出ている印）を押します。</li>
+              <li>メニューから「ホーム画面に追加」を選びます。</li>
+              <li>右上の「追加」を押します。</li>
+            </ol>
+          </section>
+
+          <section>
+            <h3>アプリの中身</h3>
+            <ul>
+              <li>登録した教材と学習履歴は、使用している端末のブラウザ内に保存されます。</li>
+              <li>個人の学習データをサーバーへ送信しません。</li>
+              <li>保存容量は約5MBが目安です。保存できるカード数は文章の長さや学習履歴によって変わります。</li>
+              <li>PCとスマートフォンの間では自動同期されません。</li>
+              <li>ブラウザの保存データを削除すると、学習データが消える可能性があります。</li>
+            </ul>
+            <p><a data-github-link target="_blank" rel="noopener noreferrer">プログラムの詳細をGitHubで確認する</a></p>
+          </section>
+        </article>
       </div>
     </dialog>
 
