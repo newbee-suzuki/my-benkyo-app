@@ -9,6 +9,7 @@ const APP_FILES = [
   "./style.css",
   "./app.js",
   "./badge.js",
+  "./theme.js",
   "./store.js",
   "./version.js",
   "./cards.csv",
@@ -17,6 +18,9 @@ const APP_FILES = [
   "./icon-180.png",
   "./icon-192.png",
   "./icon-512.png",
+  "./assets/background-morning.png",
+  "./assets/background-afternoon.png",
+  "./assets/background-night.png",
 ];
 
 self.addEventListener("install", (event) => {

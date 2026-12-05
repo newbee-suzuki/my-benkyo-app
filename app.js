@@ -1,5 +1,6 @@
 import { store } from "./store.js";
 import { setupBadge, updateBadge } from "./badge.js";
+import { setupTimeBackground } from "./theme.js";
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const MAX_CARDS_PER_SET = 10;
@@ -751,6 +752,7 @@ function startBrowserApp() {
   });
 
   elements.appVersion.textContent = `v${globalThis.APP_VERSION ?? "-"}`;
+  setupTimeBackground();
   setupBadge();
   initialize();
 }
