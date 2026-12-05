@@ -115,8 +115,8 @@
 
           <details id="cardFormPanel" class="card-form-panel">
             <summary>
-              <span id="cardFormSummaryLabel">新しいカードを登録</span>
-              <span class="summary-hint">タップして入力</span>
+              <span id="cardFormSummaryLabel">一つだけ登録</span>
+              <span class="summary-hint">1枚ずつ入力</span>
             </summary>
 
             <form id="cardForm" class="card-form">
@@ -163,12 +163,12 @@
 
           <details id="bulkImportPanel" class="card-form-panel bulk-import-panel">
             <summary>
-              <span>まとめて貼り付け</span>
-              <span class="summary-hint">スマホ・表計算対応</span>
+              <span>まとめて登録</span>
+              <span class="summary-hint">コピー＆ペースト</span>
             </summary>
 
             <form id="bulkImportForm" class="card-form bulk-import-form">
-              <h2>コピー＆ペーストで一括登録</h2>
+              <h2>コピー＆ペーストでまとめて登録</h2>
               <p class="form-hint">
                 1行を1枚として、左から「外国語・日本語訳・読み方・メモ」の順に貼り付けます。
                 スマホでは「|」、Excelなどから貼り付ける場合はタブで区切ります。
@@ -185,23 +185,33 @@
                 外国語か日本語訳が空欄の行は仮登録になります。1回につき最大200枚です。
               </p>
               <button id="importBulkButton" class="primary-button" type="submit">
-                貼り付けたカードを登録
+                まとめて登録
               </button>
               <p id="bulkStatus" class="manage-status bulk-status" role="status" aria-live="polite"></p>
-
-              <div class="bulk-export">
-                <p class="form-hint">
-                  登録済みカードの教材内容を、メモへ貼り付けられる形でコピーします。
-                  学習状況と復習履歴は含まれません。
-                </p>
-                <button id="copyAllCardsButton" class="secondary-button" type="button">
-                  登録済みカードをすべてコピー
-                </button>
-                <p class="form-hint">
-                  メモから戻す場合は、上の欄へ貼り付けます。既存カードが残っていると重複します。
-                </p>
-              </div>
             </form>
+          </details>
+
+          <details id="copyAllCardsPanel" class="card-form-panel copy-cards-panel">
+            <summary>
+              <span>カードすべてコピー</span>
+              <span class="summary-hint">メモへ保存</span>
+            </summary>
+
+            <div class="card-form bulk-export">
+              <h2>登録済みカードをコピー</h2>
+              <p class="form-hint">
+                登録済みカードの教材内容を、メモへ貼り付けられる形でコピーします。
+                学習状況と復習履歴は含まれません。
+              </p>
+              <button id="copyAllCardsButton" class="secondary-button" type="button">
+                カードすべてコピー
+              </button>
+              <p class="form-hint">
+                メモから戻す場合は「まとめて登録」の入力欄へ貼り付けます。
+                既存カードが残っていると重複します。
+              </p>
+              <p id="copyStatus" class="manage-status bulk-status" role="status" aria-live="polite"></p>
+            </div>
           </details>
 
           <p id="manageStatus" class="manage-status" role="status" aria-live="polite"></p>
@@ -267,18 +277,22 @@
         </header>
 
         <div class="settings-list">
-          <label class="setting-row" for="soundEnabledToggle">
-            <span>
-              <strong>操作音</strong>
-              <small>学習ボタンを押したときに音を鳴らします</small>
-            </span>
-            <span class="switch-control">
-              <input id="soundEnabledToggle" type="checkbox" role="switch" />
-              <span class="switch-track" aria-hidden="true"></span>
-            </span>
-          </label>
+          <button id="openManualButton" class="settings-link-button" type="button">
+            <span>マニュアル</span>
+            <span aria-hidden="true">›</span>
+          </button>
 
-          <section class="setting-block" aria-labelledby="volumeLabel">
+          <section class="setting-block sound-settings-block" aria-labelledby="soundSettingsTitle">
+            <label class="setting-toggle-row" for="soundEnabledToggle">
+              <span>
+                <strong id="soundSettingsTitle">操作音</strong>
+                <small>学習ボタンを押したときに音を鳴らします</small>
+              </span>
+              <span class="switch-control">
+                <input id="soundEnabledToggle" type="checkbox" role="switch" />
+                <span class="switch-track" aria-hidden="true"></span>
+              </span>
+            </label>
             <div class="volume-heading">
               <label id="volumeLabel" for="soundVolumeSlider">音量</label>
               <output id="soundVolumeValue" for="soundVolumeSlider">30%</output>
@@ -309,11 +323,6 @@
               変更した時刻は、次に評価したカードから適用されます。
             </p>
           </section>
-
-          <button id="openManualButton" class="settings-link-button" type="button">
-            <span>マニュアル</span>
-            <span aria-hidden="true">›</span>
-          </button>
 
           <a class="settings-link-button" data-github-link target="_blank" rel="noopener noreferrer">
             <span>GitHubでプログラムを見る</span>
@@ -377,17 +386,18 @@
 
           <section>
             <h3>カードの登録方法</h3>
-            <p>「カード管理」から「新しいカードを登録」を開きます。</p>
+            <p>「カード管理」から「一つだけ登録」を開きます。</p>
             <dl class="manual-terms">
               <div><dt>外国語</dt><dd>覚えたい単語や例文</dd></div>
               <div><dt>日本語訳</dt><dd>単語や例文の意味</dd></div>
               <div><dt>発音の補助</dt><dd>読み方を自分が分かりやすい文字で記録（省略できます）</dd></div>
               <div><dt>文法・活用などのメモ</dt><dd>覚えておきたい説明（省略できます）</dd></div>
             </dl>
-            <p>まとめて登録するときは、各項目を半角の「|」で区切り、1カードごとに改行します。</p>
+            <p>「まとめて登録」を開き、各項目を半角の「|」で区切り、1カードごとに改行します。</p>
             <pre class="manual-example">안녕하세요.|こんにちは。|annyeonghaseyo|あいさつ
 감사합니다.|ありがとうございます。</pre>
             <p>順番は「外国語 | 日本語訳 | 発音の補助 | メモ」です。最初の2項目だけでも登録でき、どちらかが空欄の場合は仮登録になります。1回につき最大200枚です。</p>
+            <p>登録したカードをメモへ保存するときは「カードすべてコピー」を開きます。学習状況と復習履歴はコピーに含まれません。</p>
           </section>
 
           <section>

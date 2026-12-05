@@ -443,6 +443,7 @@ function startBrowserApp() {
     importBulkButton: document.querySelector("#importBulkButton"),
     copyAllCardsButton: document.querySelector("#copyAllCardsButton"),
     bulkStatus: document.querySelector("#bulkStatus"),
+    copyStatus: document.querySelector("#copyStatus"),
     manageStatus: document.querySelector("#manageStatus"),
     cardList: document.querySelector("#cardList"),
     cardListTitle: document.querySelector("#cardListTitle"),
@@ -534,6 +535,11 @@ function startBrowserApp() {
   function setBulkStatus(message = "", isError = false) {
     elements.bulkStatus.textContent = message;
     elements.bulkStatus.classList.toggle("is-error", isError);
+  }
+
+  function setCopyStatus(message = "", isError = false) {
+    elements.copyStatus.textContent = message;
+    elements.copyStatus.classList.toggle("is-error", isError);
   }
 
   function setSettingsStatus(message = "", isError = false) {
@@ -766,7 +772,7 @@ function startBrowserApp() {
     management.editingCardId = null;
     elements.cardForm.reset();
     elements.cardFormPanel.open = false;
-    elements.cardFormSummaryLabel.textContent = "新しいカードを登録";
+    elements.cardFormSummaryLabel.textContent = "一つだけ登録";
     elements.formTitle.textContent = "新しいカード";
     elements.saveDraftButton.textContent = "仮登録";
     elements.saveDraftButton.hidden = false;
@@ -1445,22 +1451,22 @@ function startBrowserApp() {
 
   elements.copyAllCardsButton.addEventListener("click", async () => {
     elements.copyAllCardsButton.disabled = true;
-    setBulkStatus("コピーするカードを準備しています…");
+    setCopyStatus("コピーするカードを準備しています…");
 
     try {
       const cards = await store.getAllCards();
       if (cards.length === 0) {
-        setBulkStatus("コピーできるカードがありません。", true);
+        setCopyStatus("コピーできるカードがありません。", true);
         return;
       }
 
       await copyTextToClipboard(formatBulkCards(cards));
-      setBulkStatus(
+      setCopyStatus(
         `${cards.length}枚をコピーしました。メモアプリを開いて貼り付けてください。`,
       );
     } catch (error) {
       console.error(error);
-      setBulkStatus("コピーできませんでした。ブラウザの許可を確認してください。", true);
+      setCopyStatus("コピーできませんでした。ブラウザの許可を確認してください。", true);
     } finally {
       elements.copyAllCardsButton.disabled = false;
     }

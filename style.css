@@ -413,6 +413,12 @@ button:focus-visible {
   border-top: 1px solid rgba(148, 163, 184, 0.3);
 }
 
+.copy-cards-panel .bulk-export {
+  margin-top: 0;
+  padding-top: 1rem;
+  border-top: 0;
+}
+
 .bulk-export .form-hint {
   margin: 0;
 }
@@ -756,6 +762,12 @@ button:focus-visible {
   justify-content: space-between;
   gap: 1rem;
   font-weight: 800;
+}
+
+.sound-settings-block .volume-heading {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 .volume-heading output {
