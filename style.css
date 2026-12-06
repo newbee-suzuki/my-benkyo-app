@@ -551,10 +551,16 @@ button:focus-visible {
   align-items: start;
   gap: 0.75rem;
   background: rgba(15, 23, 42, 0.58);
+  transition: margin-bottom 140ms ease;
 }
 
 .card-item.is-draft {
   border-color: rgba(251, 191, 36, 0.55);
+}
+
+.card-item.has-open-menu {
+  z-index: 20;
+  margin-bottom: 6.25rem;
 }
 
 .card-item-content {
@@ -591,6 +597,10 @@ button:focus-visible {
   background: rgba(30, 64, 175, 0.42);
 }
 
+.card-item-menu[open] {
+  z-index: 21;
+}
+
 .card-menu-icon {
   display: grid;
   gap: 0.25rem;
@@ -606,6 +616,7 @@ button:focus-visible {
 
 .card-menu-list {
   position: absolute;
+  z-index: 22;
   top: calc(100% + 0.35rem);
   left: 0;
   width: 8.5rem;
@@ -614,7 +625,7 @@ button:focus-visible {
   padding: 0.35rem;
   display: grid;
   gap: 0.2rem;
-  background: rgba(15, 23, 42, 0.98);
+  background: #0f172a;
   box-shadow: 0 0.8rem 2rem rgba(0, 0, 0, 0.42);
 }
 

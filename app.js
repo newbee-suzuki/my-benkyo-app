@@ -910,6 +910,7 @@ function startBrowserApp() {
     menuList.append(editButton, deleteButton);
     menu.append(menuButton, menuList);
     menu.addEventListener("toggle", () => {
+      article.classList.toggle("has-open-menu", menu.open);
       if (!menu.open) {
         return;
       }
