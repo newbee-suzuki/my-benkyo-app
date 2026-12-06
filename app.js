@@ -847,10 +847,14 @@ function startBrowserApp() {
     const targetIsInteractive = Boolean(
       interactiveTarget && !interactiveTarget.matches("[data-swipe-allowed]"),
     );
+    const targetIsLanguageSwitcher = Boolean(
+      target instanceof Element && target.closest("#languageSwitcher"),
+    );
     return (
       studyInteractionIsBlocked ||
       dialogIsOpen ||
-      targetIsInteractive
+      targetIsInteractive ||
+      targetIsLanguageSwitcher
     );
   }
 
@@ -1437,46 +1441,69 @@ function startBrowserApp() {
     selectAdjacentLanguage(1);
   });
 
-  elements.languageSwitcher.addEventListener("pointerdown", (event) => {
-    event.stopPropagation();
+  function tryLanguageSwipe(touch) {
+    const start = languageState.swipeStart;
+    if (!start || !touch || touch.identifier !== start.identifier) {
+      return false;
+    }
+    const destination = getLanguageSwipeDestination(
+      languageState.available,
+      languageState.selected,
+      touch.clientX - start.x,
+      touch.clientY - start.y,
+    );
+    if (!destination) {
+      return false;
+    }
+    languageState.swipeStart = null;
+    void selectLanguage(destination);
+    return true;
+  }
+
+  // iPhoneでは横移動中にpointercancelになる場合があるため、
+  // 言語欄だけはtouchstart/touchendで開始位置と終了位置を比較します。
+  elements.languageSwitcher.addEventListener("touchstart", (event) => {
     if (
-      event.isPrimary === false ||
-      (event.pointerType && event.pointerType !== "touch") ||
+      event.touches.length !== 1 ||
       (event.target instanceof Element && event.target.closest("button"))
     ) {
       languageState.swipeStart = null;
       return;
     }
+    const touch = event.touches[0];
     languageState.swipeStart = {
-      pointerId: event.pointerId,
-      x: event.clientX,
-      y: event.clientY,
+      identifier: touch.identifier,
+      x: touch.clientX,
+      y: touch.clientY,
     };
-  });
+  }, { passive: true });
 
-  elements.languageSwitcher.addEventListener("pointerup", (event) => {
-    event.stopPropagation();
+  // 指を離す前にブラウザがタッチを取り消しても切り替わるよう、
+  // 横へ50px以上動いた時点でも判定します。
+  elements.languageSwitcher.addEventListener("touchmove", (event) => {
     const start = languageState.swipeStart;
-    languageState.swipeStart = null;
-    if (!start || start.pointerId !== event.pointerId) {
+    if (!start) {
       return;
     }
-    const destination = getLanguageSwipeDestination(
-      languageState.available,
-      languageState.selected,
-      event.clientX - start.x,
-      event.clientY - start.y,
+    const touch = Array.from(event.touches).find(
+      (movingTouch) => movingTouch.identifier === start.identifier,
     );
-    if (destination) {
-      event.preventDefault();
-      void selectLanguage(destination);
-    }
-  });
+    tryLanguageSwipe(touch);
+  }, { passive: true });
 
-  elements.languageSwitcher.addEventListener("pointercancel", (event) => {
-    event.stopPropagation();
+  elements.languageSwitcher.addEventListener("touchend", (event) => {
+    const start = languageState.swipeStart;
+    const touch = Array.from(event.changedTouches).find(
+      (changedTouch) => changedTouch.identifier === start?.identifier,
+    );
+    if (!tryLanguageSwipe(touch)) {
+      languageState.swipeStart = null;
+    }
+  }, { passive: true });
+
+  elements.languageSwitcher.addEventListener("touchcancel", () => {
     languageState.swipeStart = null;
-  });
+  }, { passive: true });
 
   elements.appShell.addEventListener("pointerdown", (event) => {
     if (
