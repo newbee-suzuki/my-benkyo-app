@@ -3,6 +3,11 @@ import { setupBadge, updateBadge } from "./badge.js";
 import { APP_CONFIG } from "./config.js";
 import { configureSound, playUiSound } from "./sound.js";
 import { setupTimeBackground } from "./theme.js";
+import {
+  LANGUAGE_DEFINITIONS,
+  detectCardLanguage,
+  getLanguageLabel,
+} from "./language.js";
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const MAX_CARDS_PER_SET = 10;
@@ -128,6 +133,32 @@ export function getSwipeDestination(activeTab, deltaX, deltaY, blocked = false) 
   return TAB_ORDER[nextIndex] ?? null;
 }
 
+// 言語欄の横スワイプだけを判定し、前後の言語を循環して返します。
+export function getLanguageSwipeDestination(
+  languages,
+  currentCode,
+  deltaX,
+  deltaY,
+) {
+  const codes = (Array.isArray(languages) ? languages : [])
+    .map((language) =>
+      typeof language === "string" ? language : language?.code,
+    )
+    .filter(Boolean);
+  if (
+    codes.length < 2 ||
+    Math.abs(deltaX) < 50 ||
+    Math.abs(deltaX) < Math.abs(deltaY) * 1.35
+  ) {
+    return null;
+  }
+
+  const foundIndex = codes.indexOf(currentCode);
+  const currentIndex = foundIndex >= 0 ? foundIndex : 0;
+  const direction = deltaX < 0 ? 1 : -1;
+  return codes[(currentIndex + direction + codes.length) % codes.length];
+}
+
 // 問題や答えが表示されていても移動できるよう、評価の保存中だけ止めます。
 export function isStudySwipeBlocked(isSaving = false) {
   return Boolean(isSaving);
@@ -171,12 +202,14 @@ function addWithoutDuplicates(destination, registeredIds, cards, limit) {
 }
 
 // セット開始時に出題カードを確定します。セット途中ではこの関数を呼びません。
-export async function buildStudySet() {
+export async function buildStudySet(language = null) {
   const selectedCards = [];
   const selectedIds = new Set();
 
   // 1. 前のセットで「もう一度」だったカードを最優先にします。
-  const retries = [...retryCards.values()];
+  const retries = [...retryCards.values()].filter(
+    (card) => !language || detectCardLanguage(card.foreign) === language,
+  );
   addWithoutDuplicates(
     selectedCards,
     selectedIds,
@@ -192,7 +225,7 @@ export async function buildStudySet() {
 
   // 2. 期限が来ている復習カードを追加します。
   if (selectedCards.length < MAX_CARDS_PER_SET) {
-    const dueCards = await store.getDueCards(MAX_CARDS_PER_SET);
+    const dueCards = await store.getDueCards(MAX_CARDS_PER_SET, language);
     addWithoutDuplicates(
       selectedCards,
       selectedIds,
@@ -205,7 +238,7 @@ export async function buildStudySet() {
   const availableSlots = MAX_CARDS_PER_SET - selectedCards.length;
   const newCardLimit = Math.min(MAX_NEW_CARDS_PER_SET, availableSlots);
   if (newCardLimit > 0) {
-    const newCards = await store.getNewCards(newCardLimit);
+    const newCards = await store.getNewCards(newCardLimit, language);
     addWithoutDuplicates(
       selectedCards,
       selectedIds,
@@ -439,6 +472,11 @@ function startBrowserApp() {
     studyTabButton: document.querySelector("#studyTabButton"),
     reviewNowButton: document.querySelector("#reviewNowButton"),
     manageTabButton: document.querySelector("#manageTabButton"),
+    languageSwitcher: document.querySelector("#languageSwitcher"),
+    activeLanguageName: document.querySelector("#activeLanguageName"),
+    languagePosition: document.querySelector("#languagePosition"),
+    previousLanguageButton: document.querySelector("#previousLanguageButton"),
+    nextLanguageButton: document.querySelector("#nextLanguageButton"),
     progress: document.querySelector("#progress"),
     foreignText: document.querySelector("#foreignText"),
     copyQuestionButton: document.querySelector("#copyQuestionButton"),
@@ -537,6 +575,13 @@ function startBrowserApp() {
     searchQuery: "",
   };
 
+  const languageState = {
+    available: [],
+    selected: "other",
+    swipeStart: null,
+    isChanging: false,
+  };
+
   let soundSettings = { enabled: true, volume: 30 };
   let reviewTimeSettings = { enabled: false, time: "09:00" };
   let pendingDataAction = null;
@@ -563,6 +608,97 @@ function startBrowserApp() {
     elements.reviewNowButton.setAttribute("aria-pressed", String(reviewIsActive));
     elements.manageTabButton.classList.toggle("is-active", manageIsActive);
     elements.manageTabButton.setAttribute("aria-pressed", String(manageIsActive));
+  }
+
+  function renderLanguageSwitcher() {
+    const languages = languageState.available;
+    const currentIndex = languages.findIndex(
+      (language) => language.code === languageState.selected,
+    );
+    const current = languages[currentIndex];
+    const hasMultipleLanguages = languages.length > 1;
+
+    elements.activeLanguageName.textContent = current
+      ? `${current.label}（${current.count}枚）`
+      : "カードなし";
+    elements.languagePosition.textContent = current
+      ? `${currentIndex + 1} / ${languages.length}${
+          hasMultipleLanguages ? "・ここを左右スワイプ" : ""
+        }`
+      : "カードを登録すると自動判定します";
+    elements.previousLanguageButton.disabled =
+      !hasMultipleLanguages || languageState.isChanging;
+    elements.nextLanguageButton.disabled =
+      !hasMultipleLanguages || languageState.isChanging;
+  }
+
+  function updateLanguageOptions(cards) {
+    const counts = new Map();
+    for (const card of Array.isArray(cards) ? cards : []) {
+      const code = card.language ?? detectCardLanguage(card.foreign);
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+
+    languageState.available = LANGUAGE_DEFINITIONS
+      .filter((language) => (counts.get(language.code) ?? 0) > 0)
+      .map((language) => ({
+        ...language,
+        count: counts.get(language.code),
+      }));
+    if (
+      !languageState.available.some(
+        (language) => language.code === languageState.selected,
+      )
+    ) {
+      languageState.selected = languageState.available[0]?.code ?? "other";
+    }
+    renderLanguageSwitcher();
+  }
+
+  async function selectLanguage(code) {
+    if (
+      session.isSaving ||
+      languageState.isChanging ||
+      !languageState.available.some((language) => language.code === code)
+    ) {
+      return;
+    }
+
+    languageState.selected = code;
+    languageState.isChanging = true;
+    management.currentPage = 1;
+    renderLanguageSwitcher();
+    try {
+      if (getActiveTabName() === "manage") {
+        session.needsReload = true;
+        renderManagedCards();
+      } else {
+        elements.progress.textContent = "準備中";
+        await beginSet(session.mode);
+      }
+    } catch (error) {
+      console.error(error);
+      setStatus(
+        error instanceof Error ? error.message : "言語を切り替えられませんでした。",
+      );
+    } finally {
+      languageState.isChanging = false;
+      renderLanguageSwitcher();
+    }
+  }
+
+  function selectAdjacentLanguage(direction) {
+    const languages = languageState.available;
+    if (languages.length < 2) {
+      return;
+    }
+    const currentIndex = Math.max(
+      0,
+      languages.findIndex((language) => language.code === languageState.selected),
+    );
+    const nextIndex =
+      (currentIndex + direction + languages.length) % languages.length;
+    void selectLanguage(languages[nextIndex].code);
   }
 
   function setManageStatus(message = "", isError = false) {
@@ -926,12 +1062,23 @@ function startBrowserApp() {
     const content = document.createElement("div");
     content.className = "card-item-content";
 
+    const badges = document.createElement("div");
+    badges.className = "card-badges";
+
+    const languageBadge = document.createElement("span");
+    languageBadge.className = "language-badge";
+    languageBadge.textContent = getLanguageLabel(
+      card.language ?? detectCardLanguage(card.foreign),
+    );
+    badges.append(languageBadge);
+
     if (card.is_draft === true) {
       const draftBadge = document.createElement("span");
       draftBadge.className = "draft-badge";
       draftBadge.textContent = "仮登録";
-      content.append(draftBadge);
+      badges.append(draftBadge);
     }
+    content.append(badges);
 
     const foreign = document.createElement("p");
     foreign.className = "card-item-foreign";
@@ -964,22 +1111,32 @@ function startBrowserApp() {
   }
 
   function renderManagedCards() {
-    const filteredCards = filterCards(management.cards, management.searchQuery);
+    const languageCards = management.cards.filter(
+      (card) =>
+        (card.language ?? detectCardLanguage(card.foreign)) ===
+        languageState.selected,
+    );
+    const filteredCards = filterCards(languageCards, management.searchQuery);
     const page = paginateCards(filteredCards, management.currentPage, 10);
     const hasSearchQuery = management.searchQuery.trim() !== "";
     management.currentPage = page.currentPage;
-    const draftCount = management.cards.filter((card) => card.is_draft === true).length;
+    const draftCount = languageCards.filter((card) => card.is_draft === true).length;
     elements.cardCount.textContent =
-      draftCount > 0 ? `${management.cards.length}枚（仮${draftCount}）` : `${management.cards.length}枚`;
+      draftCount > 0
+        ? `${languageCards.length}枚（仮${draftCount}）`
+        : `${languageCards.length}枚`;
+    if (getActiveTabName() === "manage") {
+      elements.progress.textContent = `${languageCards.length}枚`;
+    }
     elements.cardList.replaceChildren();
     elements.cardSearchResult.textContent = hasSearchQuery
       ? `${filteredCards.length}枚見つかりました`
       : "";
 
-    if (management.cards.length === 0) {
+    if (languageCards.length === 0) {
       const emptyMessage = document.createElement("p");
       emptyMessage.className = "empty-list";
-      emptyMessage.textContent = "登録済みカードはありません。";
+      emptyMessage.textContent = "この言語の登録済みカードはありません。";
       elements.cardList.append(emptyMessage);
       elements.cardPagination.hidden = true;
       return;
@@ -1005,9 +1162,17 @@ function startBrowserApp() {
   }
 
   async function loadManagedCards() {
+    const previousLanguage = languageState.selected;
     management.cards = await store.getAllCards();
+    updateLanguageOptions(management.cards);
+    if (previousLanguage !== languageState.selected) {
+      session.needsReload = true;
+    }
     renderManagedCards();
-    elements.progress.textContent = `${management.cards.length}枚`;
+    const visibleCount = management.cards.filter(
+      (card) => card.language === languageState.selected,
+    ).length;
+    elements.progress.textContent = `${visibleCount}枚`;
   }
 
   async function showManagementScreen() {
@@ -1084,8 +1249,8 @@ function startBrowserApp() {
     elements.progress.textContent = "0 / 0";
     renderQuestion(
       session.mode === "manual"
-        ? "本登録済みのカードはありません"
-        : "現在学習できるカードはありません",
+        ? `${getLanguageLabel(languageState.selected)}の本登録済みカードはありません`
+        : `${getLanguageLabel(languageState.selected)}で現在学習できるカードはありません`,
     );
     elements.answerContent.hidden = true;
     elements.showAnswerButton.hidden = true;
@@ -1102,8 +1267,11 @@ function startBrowserApp() {
     // 読み込みに失敗したとき前の結果画面を残せるよう、先に一時変数へ入れます。
     const nextCards =
       mode === "manual"
-        ? await store.getReviewCards(MAX_CARDS_PER_SET)
-        : await buildStudySet();
+        ? await store.getReviewCards(
+            MAX_CARDS_PER_SET,
+            languageState.selected,
+          )
+        : await buildStudySet(languageState.selected);
     session.cards = nextCards;
     session.currentIndex = 0;
     session.ratingCounts = { 1: 0, 3: 0, 4: 0, 5: 0 };
@@ -1129,6 +1297,7 @@ function startBrowserApp() {
 
       const importedCards = parseCsv(await response.text());
       await store.importCards(importedCards);
+      updateLanguageOptions(await store.getAllCards());
       await beginSet("scheduled");
     } catch (error) {
       console.error(error);
@@ -1258,6 +1427,55 @@ function startBrowserApp() {
 
   elements.manageTabButton.addEventListener("click", () => {
     showManagementScreen();
+  });
+
+  elements.previousLanguageButton.addEventListener("click", () => {
+    selectAdjacentLanguage(-1);
+  });
+
+  elements.nextLanguageButton.addEventListener("click", () => {
+    selectAdjacentLanguage(1);
+  });
+
+  elements.languageSwitcher.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    if (
+      event.isPrimary === false ||
+      (event.pointerType && event.pointerType !== "touch") ||
+      (event.target instanceof Element && event.target.closest("button"))
+    ) {
+      languageState.swipeStart = null;
+      return;
+    }
+    languageState.swipeStart = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+    };
+  });
+
+  elements.languageSwitcher.addEventListener("pointerup", (event) => {
+    event.stopPropagation();
+    const start = languageState.swipeStart;
+    languageState.swipeStart = null;
+    if (!start || start.pointerId !== event.pointerId) {
+      return;
+    }
+    const destination = getLanguageSwipeDestination(
+      languageState.available,
+      languageState.selected,
+      event.clientX - start.x,
+      event.clientY - start.y,
+    );
+    if (destination) {
+      event.preventDefault();
+      void selectLanguage(destination);
+    }
+  });
+
+  elements.languageSwitcher.addEventListener("pointercancel", (event) => {
+    event.stopPropagation();
+    languageState.swipeStart = null;
   });
 
   elements.appShell.addEventListener("pointerdown", (event) => {
@@ -1493,6 +1711,8 @@ function startBrowserApp() {
       if (management.editingCardId) {
         const updatedCard = await store.updateCard(management.editingCardId, changes);
         updateActiveSetCard(updatedCard);
+        languageState.selected = updatedCard.language;
+        session.needsReload = true;
         successMessage = saveAsDraft
           ? "仮登録の内容を更新しました。"
           : "カードを更新しました。学習状況と復習履歴は保持されています。";
@@ -1513,6 +1733,8 @@ function startBrowserApp() {
         if (addedCount !== 1) {
           throw new Error("カードを登録できませんでした。もう一度お試しください。");
         }
+        languageState.selected = detectCardLanguage(changes.foreign);
+        session.needsReload = true;
         management.currentPage = 1;
         successMessage = saveAsDraft
           ? "仮登録しました。完成後に本登録すると学習へ追加されます。"

@@ -12,6 +12,7 @@ const APP_FILES = [
   "./config.js",
   "./sound.js",
   "./theme.js",
+  "./language.js",
   "./store.js",
   "./version.js",
   "./cards.csv",

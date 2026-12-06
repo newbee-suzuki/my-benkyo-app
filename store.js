@@ -1,3 +1,5 @@
+import { detectCardLanguage, withDetectedLanguage } from "./language.js";
+
 // ブラウザ内に保存するときの名前です。
 // ほかのWebアプリのデータと区別しやすいように app: を付けています。
 const STORAGE_KEYS = {
@@ -91,6 +93,10 @@ function normalizeLimit(limit) {
 
 function copy(value) {
   return { ...value };
+}
+
+function matchesLanguage(card, language) {
+  return !language || detectCardLanguage(card?.foreign) === language;
 }
 
 function readSoundSettings() {
@@ -262,11 +268,11 @@ export const localStorageStore = {
         const createdDifference = Date.parse(b.created_at) - Date.parse(a.created_at);
         return createdDifference || a.id.localeCompare(b.id);
       })
-      .map(copy);
+      .map(withDetectedLanguage);
   },
 
   // 復習履歴があり、復習期限を迎えたカードだけを返します。
-  async getDueCards(limit) {
+  async getDueCards(limit, language = null) {
     const cards = readList(STORAGE_KEYS.cards);
     const reviews = readList(STORAGE_KEYS.reviews);
     const reviewedCardIds = new Set(reviews.map((review) => review.card_id));
@@ -276,6 +282,7 @@ export const localStorageStore = {
       .filter(
         (card) =>
           card.is_draft !== true &&
+          matchesLanguage(card, language) &&
           reviewedCardIds.has(card.id) &&
           Date.parse(card.due) <= now,
       )
@@ -284,36 +291,43 @@ export const localStorageStore = {
         return dueDifference || a.id.localeCompare(b.id);
       })
       .slice(0, normalizeLimit(limit))
-      .map(copy);
+      .map(withDetectedLanguage);
   },
 
   // 復習履歴が一度もないカードだけを返します。
-  async getNewCards(limit) {
+  async getNewCards(limit, language = null) {
     const cards = readList(STORAGE_KEYS.cards);
     const reviews = readList(STORAGE_KEYS.reviews);
     const reviewedCardIds = new Set(reviews.map((review) => review.card_id));
 
     return cards
-      .filter((card) => card.is_draft !== true && !reviewedCardIds.has(card.id))
+      .filter(
+        (card) =>
+          card.is_draft !== true &&
+          matchesLanguage(card, language) &&
+          !reviewedCardIds.has(card.id),
+      )
       .sort((a, b) => {
         const createdDifference = Date.parse(a.created_at) - Date.parse(b.created_at);
         return createdDifference || a.id.localeCompare(b.id);
       })
       .slice(0, normalizeLimit(limit))
-      .map(copy);
+      .map(withDetectedLanguage);
   },
 
   // 期限に関係なく復習するとき、本登録済みカードを期限が近い順で返します。
   // 将来のsupabaseStoreにも、同じ名前・同じ配列の戻り値で実装します。
-  async getReviewCards(limit) {
+  async getReviewCards(limit, language = null) {
     return readList(STORAGE_KEYS.cards)
-      .filter((card) => card.is_draft !== true)
+      .filter(
+        (card) => card.is_draft !== true && matchesLanguage(card, language),
+      )
       .sort((a, b) => {
         const dueDifference = Date.parse(a.due) - Date.parse(b.due);
         return dueDifference || a.id.localeCompare(b.id);
       })
       .slice(0, normalizeLimit(limit))
-      .map(copy);
+      .map(withDetectedLanguage);
   },
 
   // 学習後のカードを、同じidのカードと置き換えて保存します。
@@ -328,7 +342,10 @@ export const localStorageStore = {
       throw new Error(`カード「${card.id}」が見つからないため保存できませんでした。`);
     }
 
-    cards[index] = copy(card);
+    cards[index] = {
+      ...copy(card),
+      language: detectCardLanguage(card.foreign),
+    };
     writeList(STORAGE_KEYS.cards, cards);
   },
 
@@ -379,7 +396,11 @@ export const localStorageStore = {
       throw new Error("外国語と日本語訳は必ず入力してください。");
     }
 
-    cards[index] = { ...previousCard, ...updatedContent };
+    cards[index] = {
+      ...previousCard,
+      ...updatedContent,
+      language: detectCardLanguage(updatedContent.foreign),
+    };
     writeList(STORAGE_KEYS.cards, cards);
     return copy(cards[index]);
   },
@@ -481,6 +502,7 @@ export const localStorageStore = {
         japanese: card.japanese ?? "",
         romanization: card.romanization ?? "",
         grammar: card.grammar ?? "",
+        language: detectCardLanguage(card.foreign),
         is_draft: card.is_draft === true,
         reps: 0,
         interval: 0,

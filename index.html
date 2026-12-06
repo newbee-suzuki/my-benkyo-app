@@ -30,6 +30,19 @@
             カード管理
           </button>
         </nav>
+        <section id="languageSwitcher" class="language-switcher" aria-label="学習言語の切り替え">
+          <button id="previousLanguageButton" class="language-step-button" type="button" aria-label="前の言語">
+            前
+          </button>
+          <div class="language-current" aria-live="polite">
+            <span>学習言語</span>
+            <strong id="activeLanguageName">判定中</strong>
+            <small id="languagePosition">ここを左右スワイプ</small>
+          </div>
+          <button id="nextLanguageButton" class="language-step-button" type="button" aria-label="次の言語">
+            次
+          </button>
+        </section>
       </header>
 
       <main id="studyArea" class="study-area" aria-busy="true">
@@ -423,6 +436,8 @@
             <p>登録したカードをメモへ保存するときは「カードすべてコピー」を開きます。学習状況と復習履歴はコピーに含まれません。</p>
             <p>登録済みカードの上にある検索欄では、外国語・日本語訳・読み方・メモからカードを探せます。</p>
             <p>登録済みカードを編集・削除するときは、カード左側の3本線を押して操作を選びます。</p>
+            <p>外国語欄の文字から言語を自動判定し、「学習・自由復習・カード管理」を言語別に表示します。画面上部の「学習言語」を左右にスワイプするか、「前・次」を押して切り替えます。それ以外の場所を左右にスワイプすると、これまでどおり画面のタブを移動できます。</p>
+            <p>判定は端末内だけで行い、外部へ文章を送りません。韓国語・日本語・漢字・キリル文字・アラビア文字などを文字の形で分けます。アルファベットだけの短い単語は英語・スペイン語などを正確に区別できないため、「英語など」としてまとめます。漢字だけの文章は「中国語・漢字」になります。</p>
           </section>
 
           <section>

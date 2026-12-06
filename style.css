@@ -183,6 +183,66 @@ button:focus-visible {
   color: #f8fafc;
 }
 
+.language-switcher {
+  margin-top: 0.5rem;
+  min-height: 52px;
+  border: 1px solid rgba(147, 197, 253, 0.26);
+  border-radius: 0.9rem;
+  padding: 0.25rem;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(15, 23, 42, 0.56);
+  -webkit-backdrop-filter: blur(12px) saturate(82%);
+  backdrop-filter: blur(12px) saturate(82%);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.language-step-button {
+  width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0.7rem;
+  background: rgba(30, 64, 175, 0.38);
+  color: #dbeafe;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.language-step-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.language-current {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+.language-current span,
+.language-current small {
+  color: #94a3b8;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.language-current strong {
+  max-width: 100%;
+  color: #f8fafc;
+  font-size: 0.92rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .progress {
   min-width: 4rem;
   text-align: right;
@@ -656,9 +716,16 @@ button:focus-visible {
   background: rgba(190, 18, 60, 0.24);
 }
 
-.draft-badge {
-  width: fit-content;
+.card-badges {
   margin-bottom: 0.55rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.draft-badge,
+.language-badge {
+  width: fit-content;
   border: 1px solid rgba(251, 191, 36, 0.55);
   border-radius: 999px;
   padding: 0.22rem 0.55rem;
@@ -667,6 +734,12 @@ button:focus-visible {
   color: #fde68a;
   font-size: 0.78rem;
   font-weight: 900;
+}
+
+.language-badge {
+  border-color: rgba(96, 165, 250, 0.5);
+  background: rgba(30, 64, 175, 0.48);
+  color: #bfdbfe;
 }
 
 .card-item .is-missing {
@@ -1508,6 +1581,15 @@ button.settings-link-button {
 
   .view-tabs {
     margin-top: 0.35rem;
+  }
+
+  .language-switcher {
+    margin-top: 0.3rem;
+    min-height: 44px;
+  }
+
+  .language-current small {
+    display: none;
   }
 
   .study-area,
