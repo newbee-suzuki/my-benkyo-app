@@ -369,6 +369,39 @@ export function parseBulkCards(pastedText, limit = 200) {
   });
 }
 
+export function buildGoogleTranslateUrl(
+  text,
+  baseUrl = APP_CONFIG.googleTranslateUrl,
+) {
+  const url = new URL(baseUrl);
+  url.search = "";
+  url.searchParams.set("sl", "auto");
+  url.searchParams.set("tl", "ja");
+  url.searchParams.set("text", String(text ?? ""));
+  url.searchParams.set("op", "translate");
+  return url.toString();
+}
+
+function normalizeCardSearchText(value) {
+  return String(value ?? "").normalize("NFKC").toLocaleLowerCase("ja");
+}
+
+// 空白で区切った複数の言葉にも対応し、教材内容の4項目すべてから探します。
+export function filterCards(cards, query) {
+  const safeCards = Array.isArray(cards) ? cards : [];
+  const terms = normalizeCardSearchText(query).trim().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) {
+    return safeCards;
+  }
+
+  return safeCards.filter((card) => {
+    const searchableText = normalizeCardSearchText(
+      [card.foreign, card.japanese, card.romanization, card.grammar].join("\n"),
+    );
+    return terms.every((term) => searchableText.includes(term));
+  });
+}
+
 // カード一覧を10枚ずつに分けます。保存処理とは無関係な表示専用の関数です。
 export function paginateCards(cards, requestedPage, pageSize = 10) {
   const safeCards = Array.isArray(cards) ? cards : [];
@@ -408,6 +441,7 @@ function startBrowserApp() {
     manageTabButton: document.querySelector("#manageTabButton"),
     progress: document.querySelector("#progress"),
     foreignText: document.querySelector("#foreignText"),
+    copyQuestionButton: document.querySelector("#copyQuestionButton"),
     answerContent: document.querySelector("#answerContent"),
     japaneseText: document.querySelector("#japaneseText"),
     romanizationRow: document.querySelector("#romanizationRow"),
@@ -445,6 +479,8 @@ function startBrowserApp() {
     bulkStatus: document.querySelector("#bulkStatus"),
     copyStatus: document.querySelector("#copyStatus"),
     manageStatus: document.querySelector("#manageStatus"),
+    cardSearchInput: document.querySelector("#cardSearchInput"),
+    cardSearchResult: document.querySelector("#cardSearchResult"),
     cardList: document.querySelector("#cardList"),
     cardListTitle: document.querySelector("#cardListTitle"),
     cardPagination: document.querySelector("#cardPagination"),
@@ -498,12 +534,14 @@ function startBrowserApp() {
     editingCardId: null,
     pendingDeleteId: null,
     currentPage: 1,
+    searchQuery: "",
   };
 
   let soundSettings = { enabled: true, volume: 30 };
   let reviewTimeSettings = { enabled: false, time: "09:00" };
   let pendingDataAction = null;
   let swipeStart = null;
+  let suppressQuestionLinkClick = false;
 
   function setStatus(message = "") {
     elements.statusMessage.textContent = message;
@@ -545,6 +583,25 @@ function startBrowserApp() {
   function setSettingsStatus(message = "", isError = false) {
     elements.settingsStatus.textContent = message;
     elements.settingsStatus.classList.toggle("is-error", isError);
+  }
+
+  function renderQuestion(text, isActiveCard = false) {
+    const question = String(text ?? "");
+    elements.foreignText.textContent = question;
+    elements.copyQuestionButton.hidden = !isActiveCard || question === "";
+    elements.copyQuestionButton.disabled = false;
+
+    if (isActiveCard && question !== "") {
+      elements.foreignText.href = buildGoogleTranslateUrl(question);
+      elements.foreignText.setAttribute(
+        "aria-label",
+        `${question}をGoogle翻訳で検索`,
+      );
+      return;
+    }
+
+    elements.foreignText.removeAttribute("href");
+    elements.foreignText.removeAttribute("aria-label");
   }
 
   function renderSoundSettings() {
@@ -647,9 +704,13 @@ function startBrowserApp() {
       elements.settingsDialog.open ||
       elements.deleteDialog.open ||
       elements.dataConfirmDialog.open;
-    const targetIsInteractive =
-      target instanceof Element &&
-      Boolean(target.closest("button, a, input, textarea, select, summary, dialog"));
+    const interactiveTarget =
+      target instanceof Element
+        ? target.closest("button, a, input, textarea, select, summary, dialog")
+        : null;
+    const targetIsInteractive = Boolean(
+      interactiveTarget && !interactiveTarget.matches("[data-swipe-allowed]"),
+    );
     return (
       studyInteractionIsBlocked ||
       dialogIsOpen ||
@@ -858,17 +919,31 @@ function startBrowserApp() {
   }
 
   function renderManagedCards() {
-    const page = paginateCards(management.cards, management.currentPage, 10);
+    const filteredCards = filterCards(management.cards, management.searchQuery);
+    const page = paginateCards(filteredCards, management.currentPage, 10);
+    const hasSearchQuery = management.searchQuery.trim() !== "";
     management.currentPage = page.currentPage;
     const draftCount = management.cards.filter((card) => card.is_draft === true).length;
     elements.cardCount.textContent =
       draftCount > 0 ? `${management.cards.length}枚（仮${draftCount}）` : `${management.cards.length}枚`;
     elements.cardList.replaceChildren();
+    elements.cardSearchResult.textContent = hasSearchQuery
+      ? `${filteredCards.length}枚見つかりました`
+      : "";
 
     if (management.cards.length === 0) {
       const emptyMessage = document.createElement("p");
       emptyMessage.className = "empty-list";
       emptyMessage.textContent = "登録済みカードはありません。";
+      elements.cardList.append(emptyMessage);
+      elements.cardPagination.hidden = true;
+      return;
+    }
+
+    if (filteredCards.length === 0) {
+      const emptyMessage = document.createElement("p");
+      emptyMessage.className = "empty-list";
+      emptyMessage.textContent = "検索に一致するカードはありません。";
       elements.cardList.append(emptyMessage);
       elements.cardPagination.hidden = true;
       return;
@@ -945,7 +1020,7 @@ function startBrowserApp() {
     }
 
     elements.progress.textContent = `${session.currentIndex + 1} / ${session.cards.length}`;
-    elements.foreignText.textContent = card.foreign;
+    renderQuestion(card.foreign, true);
     elements.japaneseText.textContent = card.japanese;
     elements.romanizationText.textContent = card.romanization;
     elements.grammarText.textContent = card.grammar;
@@ -962,10 +1037,11 @@ function startBrowserApp() {
   function showNoCards() {
     showStudyScreen();
     elements.progress.textContent = "0 / 0";
-    elements.foreignText.textContent =
+    renderQuestion(
       session.mode === "manual"
         ? "本登録済みのカードはありません"
-        : "現在学習できるカードはありません";
+        : "現在学習できるカードはありません",
+    );
     elements.answerContent.hidden = true;
     elements.showAnswerButton.hidden = true;
     elements.ratingControls.hidden = true;
@@ -1012,7 +1088,7 @@ function startBrowserApp() {
     } catch (error) {
       console.error(error);
       elements.progress.textContent = "読み込み失敗";
-      elements.foreignText.textContent = "学習を開始できませんでした";
+      renderQuestion("学習を開始できませんでした");
       elements.showAnswerButton.hidden = true;
       elements.studyControls.hidden = true;
       setStatus(error instanceof Error ? error.message : "予期しないエラーが起きました。");
@@ -1026,6 +1102,31 @@ function startBrowserApp() {
     elements.answerContent.hidden = false;
     elements.showAnswerButton.hidden = true;
     elements.ratingControls.hidden = false;
+  });
+
+  elements.foreignText.addEventListener("click", (event) => {
+    if (suppressQuestionLinkClick) {
+      event.preventDefault();
+      suppressQuestionLinkClick = false;
+    }
+  });
+
+  elements.copyQuestionButton.addEventListener("click", async () => {
+    const question = session.cards[session.currentIndex]?.foreign;
+    if (!question) {
+      return;
+    }
+
+    elements.copyQuestionButton.disabled = true;
+    try {
+      await copyTextToClipboard(question);
+      setStatus("問題文をコピーしました。");
+    } catch (error) {
+      console.error(error);
+      setStatus("問題文をコピーできませんでした。ブラウザの許可を確認してください。");
+    } finally {
+      elements.copyQuestionButton.disabled = false;
+    }
   });
 
   for (const button of elements.ratingButtons) {
@@ -1128,6 +1229,9 @@ function startBrowserApp() {
       pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
+      startedOnQuestionLink:
+        event.target instanceof Element &&
+        Boolean(event.target.closest("[data-swipe-allowed]")),
     };
   });
 
@@ -1136,6 +1240,7 @@ function startBrowserApp() {
       return;
     }
 
+    const startedOnQuestionLink = swipeStart.startedOnQuestionLink;
     const destination = getSwipeDestination(
       getActiveTabName(),
       event.clientX - swipeStart.x,
@@ -1144,6 +1249,13 @@ function startBrowserApp() {
     );
     swipeStart = null;
     if (destination) {
+      if (startedOnQuestionLink) {
+        suppressQuestionLinkClick = true;
+        globalThis.setTimeout(() => {
+          suppressQuestionLinkClick = false;
+        }, 0);
+      }
+      event.preventDefault();
       navigateToTab(destination);
     }
   });
@@ -1462,6 +1574,12 @@ function startBrowserApp() {
     } finally {
       elements.copyAllCardsButton.disabled = false;
     }
+  });
+
+  elements.cardSearchInput.addEventListener("input", () => {
+    management.searchQuery = elements.cardSearchInput.value;
+    management.currentPage = 1;
+    renderManagedCards();
   });
 
   elements.previousPageButton.addEventListener("click", () => {

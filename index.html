@@ -35,7 +35,18 @@
       <main id="studyArea" class="study-area" aria-busy="true">
         <section class="study-card" aria-labelledby="foreignText">
           <p class="card-label">外国語</p>
-          <h1 id="foreignText" class="foreign-text">カードを読み込んでいます…</h1>
+          <h1 class="foreign-text">
+            <a
+              id="foreignText"
+              class="question-translate-link"
+              data-swipe-allowed
+              target="_blank"
+              rel="noopener noreferrer"
+            >カードを読み込んでいます…</a>
+          </h1>
+          <button id="copyQuestionButton" class="question-copy-button" type="button" hidden>
+            問題文をコピー
+          </button>
 
           <div id="answerContent" class="answer-content" hidden>
             <div class="divider"></div>
@@ -218,6 +229,17 @@
 
           <section class="card-list-section" aria-labelledby="cardListTitle">
             <h2 id="cardListTitle">登録済みカード</h2>
+            <label class="card-search-field" for="cardSearchInput">
+              <span>登録した問題を検索</span>
+              <input
+                id="cardSearchInput"
+                type="search"
+                inputmode="search"
+                autocomplete="off"
+                placeholder="単語・日本語訳・読み方・メモ"
+              />
+            </label>
+            <p id="cardSearchResult" class="card-search-result" role="status" aria-live="polite"></p>
             <div id="cardList" class="card-list"></div>
             <nav id="cardPagination" class="card-pagination" aria-label="カード一覧のページ" hidden>
               <button id="previousPageButton" class="secondary-button" type="button">前へ</button>
@@ -380,6 +402,7 @@
               <li>「答えを見る」を押して答えを確認します。</li>
               <li>覚え具合に合わせて「もう一度・難しい・普通・簡単」から選びます。</li>
             </ol>
+            <p>下線のある問題文を押すと、その文章をGoogle翻訳で検索できます。「問題文をコピー」を押すと、問題文だけをコピーできます。</p>
             <p>選んだ覚え具合によって、次に復習する日が自動的に決まります。期限を待たずに復習したい場合は「自由復習」を使えます。</p>
             <p>単語や問題文だけが表示されているときも、答えを表示した後も、画面を左右にスワイプして「学習・自由復習・カード管理」を移動できます。評価の保存中は、誤操作を防ぐためスワイプ移動はできません。</p>
           </section>
@@ -398,6 +421,7 @@
 감사합니다.|ありがとうございます。</pre>
             <p>順番は「外国語 | 日本語訳 | 発音の補助 | メモ」です。最初の2項目だけでも登録でき、どちらかが空欄の場合は仮登録になります。1回につき最大200枚です。</p>
             <p>登録したカードをメモへ保存するときは「カードすべてコピー」を開きます。学習状況と復習履歴はコピーに含まれません。</p>
+            <p>登録済みカードの上にある検索欄では、外国語・日本語訳・読み方・メモからカードを探せます。</p>
           </section>
 
           <section>
@@ -414,7 +438,7 @@
             <h3>アプリの中身</h3>
             <ul>
               <li>登録した教材と学習履歴は、使用している端末のブラウザ内に保存されます。</li>
-              <li>個人の学習データをサーバーへ送信しません。</li>
+              <li>通常の学習では個人の学習データをサーバーへ送信しません。下線のある問題文を押した場合だけ、その問題文がGoogle翻訳へ渡されます。</li>
               <li>保存容量は約5MBが目安です。保存できるカード数は文章の長さや学習履歴によって変わります。</li>
               <li>PCとスマートフォンの間では自動同期されません。</li>
               <li>ブラウザの保存データを削除すると、学習データが消える可能性があります。</li>
