@@ -865,11 +865,71 @@ function startBrowserApp() {
     article.className = "card-item";
     article.classList.toggle("is-draft", card.is_draft === true);
 
+    const menu = document.createElement("details");
+    menu.className = "card-item-menu";
+
+    const menuButton = document.createElement("summary");
+    menuButton.className = "card-menu-button";
+    menuButton.setAttribute(
+      "aria-label",
+      `${card.foreign || card.japanese || "カード"}の操作メニュー`,
+    );
+
+    const menuIcon = document.createElement("span");
+    menuIcon.className = "card-menu-icon";
+    menuIcon.setAttribute("aria-hidden", "true");
+    for (let lineNumber = 0; lineNumber < 3; lineNumber += 1) {
+      menuIcon.append(document.createElement("span"));
+    }
+    menuButton.append(menuIcon);
+
+    const menuList = document.createElement("div");
+    menuList.className = "card-menu-list";
+    menuList.setAttribute("role", "menu");
+
+    const editButton = document.createElement("button");
+    editButton.className = "card-menu-action";
+    editButton.type = "button";
+    editButton.setAttribute("role", "menuitem");
+    editButton.textContent = "編集";
+    editButton.addEventListener("click", () => {
+      menu.open = false;
+      startEditingCard(card);
+    });
+
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "card-menu-action is-danger";
+    deleteButton.type = "button";
+    deleteButton.setAttribute("role", "menuitem");
+    deleteButton.textContent = "削除";
+    deleteButton.addEventListener("click", () => {
+      menu.open = false;
+      openDeleteDialog(card);
+    });
+
+    menuList.append(editButton, deleteButton);
+    menu.append(menuButton, menuList);
+    menu.addEventListener("toggle", () => {
+      if (!menu.open) {
+        return;
+      }
+      for (const openMenu of elements.cardList.querySelectorAll(
+        ".card-item-menu[open]",
+      )) {
+        if (openMenu !== menu) {
+          openMenu.open = false;
+        }
+      }
+    });
+
+    const content = document.createElement("div");
+    content.className = "card-item-content";
+
     if (card.is_draft === true) {
       const draftBadge = document.createElement("span");
       draftBadge.className = "draft-badge";
       draftBadge.textContent = "仮登録";
-      article.append(draftBadge);
+      content.append(draftBadge);
     }
 
     const foreign = document.createElement("p");
@@ -882,39 +942,23 @@ function startBrowserApp() {
     japanese.textContent = card.japanese || "（日本語訳は未入力）";
     japanese.classList.toggle("is-missing", !card.japanese);
 
-    article.append(foreign, japanese);
+    content.append(foreign, japanese);
 
     if (card.romanization) {
       const romanization = document.createElement("p");
       romanization.className = "card-item-detail";
       romanization.textContent = `読み方: ${card.romanization}`;
-      article.append(romanization);
+      content.append(romanization);
     }
 
     if (card.grammar) {
       const grammar = document.createElement("p");
       grammar.className = "card-item-detail";
       grammar.textContent = `メモ: ${card.grammar}`;
-      article.append(grammar);
+      content.append(grammar);
     }
 
-    const actions = document.createElement("div");
-    actions.className = "card-item-actions";
-
-    const editButton = document.createElement("button");
-    editButton.className = "small-button";
-    editButton.type = "button";
-    editButton.textContent = "編集";
-    editButton.addEventListener("click", () => startEditingCard(card));
-
-    const deleteButton = document.createElement("button");
-    deleteButton.className = "small-button is-danger";
-    deleteButton.type = "button";
-    deleteButton.textContent = "削除";
-    deleteButton.addEventListener("click", () => openDeleteDialog(card));
-
-    actions.append(editButton, deleteButton);
-    article.append(actions);
+    article.append(menu, content);
     return article;
   }
 
@@ -1580,6 +1624,17 @@ function startBrowserApp() {
     management.searchQuery = elements.cardSearchInput.value;
     management.currentPage = 1;
     renderManagedCards();
+  });
+
+  document.addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.closest(".card-item-menu")) {
+      return;
+    }
+    for (const openMenu of elements.cardList.querySelectorAll(
+      ".card-item-menu[open]",
+    )) {
+      openMenu.open = false;
+    }
   });
 
   elements.previousPageButton.addEventListener("click", () => {
