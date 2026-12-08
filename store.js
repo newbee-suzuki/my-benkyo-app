@@ -20,6 +20,94 @@ const DEFAULT_REVIEW_TIME_SETTINGS = Object.freeze({
   enabled: false,
   time: "09:00",
 });
+const WALLPAPER_DATABASE_NAME = "kotoba-cards-media";
+const WALLPAPER_DATABASE_VERSION = 1;
+const WALLPAPER_OBJECT_STORE = "settings";
+const CUSTOM_WALLPAPER_KEY = "custom-wallpaper";
+const MAX_CUSTOM_WALLPAPER_SIZE = 4 * 1024 * 1024;
+
+function openWallpaperDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in globalThis)) {
+      reject(new Error("このブラウザでは写真を保存できません。"));
+      return;
+    }
+
+    const request = globalThis.indexedDB.open(
+      WALLPAPER_DATABASE_NAME,
+      WALLPAPER_DATABASE_VERSION,
+    );
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(WALLPAPER_OBJECT_STORE)) {
+        database.createObjectStore(WALLPAPER_OBJECT_STORE);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(new Error("壁紙の保存領域を開けませんでした。"));
+  });
+}
+
+async function readCustomWallpaper() {
+  const database = await openWallpaperDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(WALLPAPER_OBJECT_STORE, "readonly");
+    const request = transaction.objectStore(WALLPAPER_OBJECT_STORE).get(
+      CUSTOM_WALLPAPER_KEY,
+    );
+    request.onsuccess = () => {
+      resolve(request.result instanceof Blob ? request.result : null);
+    };
+    request.onerror = () => reject(new Error("保存した壁紙を読み込めませんでした。"));
+    transaction.oncomplete = () => database.close();
+    transaction.onabort = () => database.close();
+  });
+}
+
+async function writeCustomWallpaper(imageBlob) {
+  if (
+    !(imageBlob instanceof Blob) ||
+    !imageBlob.type.startsWith("image/") ||
+    imageBlob.size > MAX_CUSTOM_WALLPAPER_SIZE
+  ) {
+    throw new Error("壁紙として保存できる画像ではありません。別の写真を選んでください。");
+  }
+
+  const database = await openWallpaperDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(WALLPAPER_OBJECT_STORE, "readwrite");
+    transaction.objectStore(WALLPAPER_OBJECT_STORE).put(
+      imageBlob,
+      CUSTOM_WALLPAPER_KEY,
+    );
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+    transaction.onerror = () => {
+      database.close();
+      reject(new Error("写真を壁紙として保存できませんでした。"));
+    };
+    transaction.onabort = transaction.onerror;
+  });
+}
+
+async function removeCustomWallpaper() {
+  const database = await openWallpaperDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(WALLPAPER_OBJECT_STORE, "readwrite");
+    transaction.objectStore(WALLPAPER_OBJECT_STORE).delete(CUSTOM_WALLPAPER_KEY);
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+    transaction.onerror = () => {
+      database.close();
+      reject(new Error("壁紙を既定に戻せませんでした。"));
+    };
+    transaction.onabort = transaction.onerror;
+  });
+}
 
 function isValidTime(value) {
   return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
@@ -195,6 +283,20 @@ function writeReviewTimeSettings(settings) {
 }
 
 export const localStorageStore = {
+  // 写真はlocalStorageでは容量が足りないため、同じ端末内のIndexedDBへ保存します。
+  // 画面側は保存方式を意識せず、この保存層の関数だけを使用します。
+  async getCustomWallpaper() {
+    return readCustomWallpaper();
+  },
+
+  async saveCustomWallpaper(imageBlob) {
+    await writeCustomWallpaper(imageBlob);
+  },
+
+  async deleteCustomWallpaper() {
+    await removeCustomWallpaper();
+  },
+
   async getReviewTimeSettings() {
     return readReviewTimeSettings();
   },
@@ -259,6 +361,48 @@ export const localStorageStore = {
         reviewedCardIds.has(card.id) &&
         Date.parse(card.due) <= now,
     ).length;
+  },
+
+  // 端末の現地日付で「今日」、「もう一度」を選んだカードを新しい順で返します。
+  // 同じカードを複数回間違えても、一覧には1枚だけ表示します。
+  async getTodayMistakeCards(language = null, now = new Date()) {
+    const currentTime = now instanceof Date ? new Date(now) : new Date(now);
+    if (Number.isNaN(currentTime.getTime())) {
+      throw new Error("今日の間違いを確認できませんでした。日時が正しくありません。");
+    }
+    const dayStart = new Date(currentTime);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+
+    const latestMistakeByCardId = new Map();
+    for (const review of readList(STORAGE_KEYS.reviews)) {
+      const reviewedAt = Date.parse(review.reviewed_at);
+      if (
+        Number(review.rating) === 1 &&
+        reviewedAt >= dayStart.getTime() &&
+        reviewedAt < dayEnd.getTime()
+      ) {
+        const previous = latestMistakeByCardId.get(review.card_id);
+        if (!previous || reviewedAt > previous) {
+          latestMistakeByCardId.set(review.card_id, reviewedAt);
+        }
+      }
+    }
+
+    return readList(STORAGE_KEYS.cards)
+      .filter(
+        (card) =>
+          latestMistakeByCardId.has(card.id) && matchesLanguage(card, language),
+      )
+      .map((card) => ({
+        ...withDetectedLanguage(card),
+        last_mistaken_at: new Date(latestMistakeByCardId.get(card.id)).toISOString(),
+      }))
+      .sort(
+        (a, b) =>
+          Date.parse(b.last_mistaken_at) - Date.parse(a.last_mistaken_at),
+      );
   },
 
   // 管理画面に表示するため、登録済みカードを新しい順で返します。

@@ -2,7 +2,11 @@ import { store } from "./store.js";
 import { setupBadge, updateBadge } from "./badge.js";
 import { APP_CONFIG } from "./config.js";
 import { configureSound, playUiSound } from "./sound.js";
-import { setupTimeBackground } from "./theme.js";
+import {
+  applyCustomWallpaper,
+  setupTimeBackground,
+  useTimeWallpaper,
+} from "./theme.js";
 import {
   LANGUAGE_DEFINITIONS,
   detectCardLanguage,
@@ -12,6 +16,9 @@ import {
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const MAX_CARDS_PER_SET = 10;
 const MAX_NEW_CARDS_PER_SET = 3;
+const MAX_WALLPAPER_SOURCE_SIZE = 40 * 1024 * 1024;
+const MAX_WALLPAPER_DIMENSION = 2048;
+const MAX_WALLPAPER_SAVED_SIZE = 4 * 1024 * 1024;
 const VALID_RATINGS = new Set([1, 3, 4, 5]);
 const TAB_ORDER = ["study", "review", "manage"];
 const SOUND_KIND_BY_RATING = Object.freeze({
@@ -40,6 +47,98 @@ const DATA_ACTIONS = Object.freeze({
 // 「もう一度」を押したカードを、次のセットまで覚えておく一時リストです。
 // ページを閉じると消えてよい情報なので、localStorageには保存しません。
 const retryCards = new Map();
+
+export function fitImageDimensions(
+  width,
+  height,
+  maxDimension = MAX_WALLPAPER_DIMENSION,
+) {
+  const safeWidth = Number(width);
+  const safeHeight = Number(height);
+  const safeMaximum = Number(maxDimension);
+  if (
+    !Number.isFinite(safeWidth) ||
+    !Number.isFinite(safeHeight) ||
+    !Number.isFinite(safeMaximum) ||
+    safeWidth <= 0 ||
+    safeHeight <= 0 ||
+    safeMaximum <= 0
+  ) {
+    throw new Error("写真の大きさを確認できませんでした。");
+  }
+
+  const scale = Math.min(1, safeMaximum / Math.max(safeWidth, safeHeight));
+  return {
+    width: Math.max(1, Math.round(safeWidth * scale)),
+    height: Math.max(1, Math.round(safeHeight * scale)),
+  };
+}
+
+function loadWallpaperImage(file) {
+  return new Promise((resolve, reject) => {
+    const imageUrl = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => resolve({ image, imageUrl });
+    image.onerror = () => {
+      URL.revokeObjectURL(imageUrl);
+      reject(new Error("選んだ写真を読み込めませんでした。"));
+    };
+    image.src = imageUrl;
+  });
+}
+
+function canvasToJpegBlob(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error("写真を壁紙用に変換できませんでした。"));
+        }
+      },
+      "image/jpeg",
+      quality,
+    );
+  });
+}
+
+async function prepareWallpaperImage(file) {
+  const looksLikeImage =
+    file?.type?.startsWith("image/") ||
+    /\.(avif|heic|heif|jpe?g|png|webp)$/i.test(file?.name ?? "");
+  if (!looksLikeImage) {
+    throw new Error("写真ファイルを選んでください。");
+  }
+  if (file.size > MAX_WALLPAPER_SOURCE_SIZE) {
+    throw new Error("写真が大きすぎます。40MB以下の写真を選んでください。");
+  }
+
+  const { image, imageUrl } = await loadWallpaperImage(file);
+  try {
+    const size = fitImageDimensions(image.naturalWidth, image.naturalHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("この端末では写真を壁紙用に変換できません。");
+    }
+    context.fillStyle = "#0b1020";
+    context.fillRect(0, 0, size.width, size.height);
+    context.drawImage(image, 0, 0, size.width, size.height);
+    let wallpaperBlob;
+    for (const quality of [0.82, 0.68, 0.52]) {
+      wallpaperBlob = await canvasToJpegBlob(canvas, quality);
+      if (wallpaperBlob.size <= MAX_WALLPAPER_SAVED_SIZE) {
+        return wallpaperBlob;
+      }
+    }
+    throw new Error("写真を十分に小さくできませんでした。別の写真を選んでください。");
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+}
 
 /**
  * 評価をもとに、カードの次回学習日をSM-2で計算します。
@@ -487,6 +586,9 @@ function startBrowserApp() {
     grammarRow: document.querySelector("#grammarRow"),
     grammarText: document.querySelector("#grammarText"),
     statusMessage: document.querySelector("#statusMessage"),
+    todayMistakes: document.querySelector("#todayMistakes"),
+    todayMistakesCount: document.querySelector("#todayMistakesCount"),
+    todayMistakesList: document.querySelector("#todayMistakesList"),
     showAnswerButton: document.querySelector("#showAnswerButton"),
     ratingControls: document.querySelector("#ratingControls"),
     ratingButtons: [...document.querySelectorAll("[data-rating]")],
@@ -541,6 +643,12 @@ function startBrowserApp() {
     previewSoundButton: document.querySelector("#previewSoundButton"),
     reviewTimeEnabledToggle: document.querySelector("#reviewTimeEnabledToggle"),
     reviewTimeInput: document.querySelector("#reviewTimeInput"),
+    wallpaperInput: document.querySelector("#wallpaperInput"),
+    wallpaperSelectLabel: document.querySelector("#wallpaperSelectLabel"),
+    resetWallpaperButton: document.querySelector("#resetWallpaperButton"),
+    wallpaperPreview: document.querySelector("#wallpaperPreview"),
+    wallpaperModeLabel: document.querySelector("#wallpaperModeLabel"),
+    wallpaperStatus: document.querySelector("#wallpaperStatus"),
     openManualButton: document.querySelector("#openManualButton"),
     manualBackButton: document.querySelector("#manualBackButton"),
     settingsStatus: document.querySelector("#settingsStatus"),
@@ -584,12 +692,44 @@ function startBrowserApp() {
 
   let soundSettings = { enabled: true, volume: 30 };
   let reviewTimeSettings = { enabled: false, time: "09:00" };
+  let customWallpaperIsActive = false;
   let pendingDataAction = null;
   let swipeStart = null;
   let suppressQuestionLinkClick = false;
 
   function setStatus(message = "") {
     elements.statusMessage.textContent = message;
+  }
+
+  function renderTodayMistakes(cards) {
+    const mistakes = Array.isArray(cards) ? cards : [];
+    elements.todayMistakes.hidden = mistakes.length === 0;
+    elements.todayMistakesCount.textContent = `${mistakes.length}枚`;
+    elements.todayMistakesList.replaceChildren();
+
+    for (const card of mistakes) {
+      const item = document.createElement("article");
+      item.className = "today-mistake-item";
+
+      const foreign = document.createElement("strong");
+      foreign.textContent = card.foreign || "（外国語は未入力）";
+      const japanese = document.createElement("span");
+      japanese.textContent = card.japanese || "（日本語訳は未入力）";
+      item.append(foreign, japanese);
+      elements.todayMistakesList.append(item);
+    }
+  }
+
+  async function refreshTodayMistakes() {
+    try {
+      const cards = await store.getTodayMistakeCards(languageState.selected);
+      renderTodayMistakes(cards);
+      return true;
+    } catch (error) {
+      console.error(error);
+      renderTodayMistakes([]);
+      return false;
+    }
   }
 
   function setRatingButtonsDisabled(disabled) {
@@ -805,6 +945,53 @@ function startBrowserApp() {
     }
   }
 
+  function setWallpaperStatus(message = "", isError = false) {
+    elements.wallpaperStatus.textContent = message;
+    elements.wallpaperStatus.classList.toggle("is-error", isError);
+  }
+
+  function renderWallpaperSettings(hasCustomWallpaper) {
+    customWallpaperIsActive = hasCustomWallpaper;
+    elements.wallpaperModeLabel.textContent = hasCustomWallpaper
+      ? "この端末で選んだ写真"
+      : "時間帯で自動切り替え";
+    elements.wallpaperPreview.classList.toggle(
+      "has-custom-wallpaper",
+      hasCustomWallpaper,
+    );
+    elements.resetWallpaperButton.disabled = !hasCustomWallpaper;
+  }
+
+  function setWallpaperControlsBusy(isBusy) {
+    elements.wallpaperInput.disabled = isBusy;
+    elements.wallpaperSelectLabel.classList.toggle("is-disabled", isBusy);
+    elements.resetWallpaperButton.disabled =
+      isBusy || !customWallpaperIsActive;
+  }
+
+  async function loadCustomWallpaper() {
+    try {
+      const imageBlob = await store.getCustomWallpaper();
+      if (imageBlob) {
+        applyCustomWallpaper(imageBlob);
+        renderWallpaperSettings(true);
+      } else {
+        useTimeWallpaper();
+        renderWallpaperSettings(false);
+      }
+      return true;
+    } catch (error) {
+      console.error(error);
+      useTimeWallpaper();
+      renderWallpaperSettings(false);
+      setWallpaperStatus(
+        error instanceof Error ? error.message : "保存した壁紙を読み込めませんでした。",
+        true,
+      );
+      return false;
+    }
+  }
+
   function showSettingsHome() {
     elements.manualView.hidden = true;
     elements.settingsHomeView.hidden = false;
@@ -931,6 +1118,7 @@ function startBrowserApp() {
   }
 
   function showStudyScreen() {
+    elements.studyArea.append(elements.todayMistakes);
     elements.resultArea.hidden = true;
     elements.manageArea.hidden = true;
     elements.studyArea.hidden = false;
@@ -949,6 +1137,7 @@ function startBrowserApp() {
     elements.studyArea.hidden = true;
     elements.studyControls.hidden = true;
     elements.manageArea.hidden = true;
+    elements.resultArea.append(elements.todayMistakes);
     elements.resultArea.hidden = false;
     elements.nextSetButton.textContent =
       session.mode === "manual" ? "もう一度自由復習" : "次のセットを始める";
@@ -1290,6 +1479,7 @@ function startBrowserApp() {
       showStudyScreen();
       renderCurrentCard();
     }
+    await refreshTodayMistakes();
   }
 
   async function initialize() {
@@ -1370,6 +1560,7 @@ function startBrowserApp() {
           rating,
           reviewed_at: new Date().toISOString(),
         });
+        await refreshTodayMistakes();
         updateRetryList(updatedCard, rating);
         session.ratingCounts[rating] += 1;
         session.currentIndex += 1;
@@ -1560,11 +1751,12 @@ function startBrowserApp() {
     if (!elements.settingsDialog.open) {
       elements.settingsDialog.showModal();
     }
-    const [soundLoaded, reviewTimeLoaded] = await Promise.all([
+    const [soundLoaded, reviewTimeLoaded, wallpaperLoaded] = await Promise.all([
       loadSoundSettings(),
       loadReviewTimeSettings(),
+      loadCustomWallpaper(),
     ]);
-    if (!soundLoaded || !reviewTimeLoaded) {
+    if (!soundLoaded || !reviewTimeLoaded || !wallpaperLoaded) {
       setSettingsStatus("保存済みの設定を読み込めませんでした。", true);
     }
   });
@@ -1636,6 +1828,51 @@ function startBrowserApp() {
     );
   });
 
+  elements.wallpaperInput.addEventListener("change", async () => {
+    const file = elements.wallpaperInput.files?.[0];
+    if (!file) {
+      return;
+    }
+
+    setWallpaperControlsBusy(true);
+    setWallpaperStatus("写真を壁紙用に準備しています…");
+    try {
+      const imageBlob = await prepareWallpaperImage(file);
+      await store.saveCustomWallpaper(imageBlob);
+      applyCustomWallpaper(imageBlob);
+      renderWallpaperSettings(true);
+      setWallpaperStatus("この端末の壁紙を変更しました。");
+    } catch (error) {
+      console.error(error);
+      setWallpaperStatus(
+        error instanceof Error ? error.message : "壁紙を変更できませんでした。",
+        true,
+      );
+    } finally {
+      elements.wallpaperInput.value = "";
+      setWallpaperControlsBusy(false);
+    }
+  });
+
+  elements.resetWallpaperButton.addEventListener("click", async () => {
+    setWallpaperControlsBusy(true);
+    setWallpaperStatus("自動壁紙に戻しています…");
+    try {
+      await store.deleteCustomWallpaper();
+      useTimeWallpaper();
+      renderWallpaperSettings(false);
+      setWallpaperStatus("時間帯で変わる自動壁紙に戻しました。");
+    } catch (error) {
+      console.error(error);
+      setWallpaperStatus(
+        error instanceof Error ? error.message : "自動壁紙に戻せませんでした。",
+        true,
+      );
+    } finally {
+      setWallpaperControlsBusy(false);
+    }
+  });
+
   elements.resetLearningButton.addEventListener("click", () => {
     openDataConfirmation("resetLearning");
   });
@@ -1678,6 +1915,7 @@ function startBrowserApp() {
       management.currentPage = 1;
       resetCardForm();
       await loadManagedCards();
+      await refreshTodayMistakes();
       await updateBadge();
       closeDataConfirmation();
       setSettingsStatus(
@@ -1928,6 +2166,7 @@ function startBrowserApp() {
       management.pendingDeleteId = null;
       elements.deleteDialog.close();
       await loadManagedCards();
+      await refreshTodayMistakes();
       setManageStatus("カードと対応する復習履歴を削除しました。");
     } catch (error) {
       console.error(error);
@@ -1945,6 +2184,12 @@ function startBrowserApp() {
   }
   setupTimeBackground();
   setupBadge();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      void refreshTodayMistakes();
+    }
+  });
+  void loadCustomWallpaper();
   void loadSoundSettings();
   void loadReviewTimeSettings();
   initialize();

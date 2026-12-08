@@ -4,6 +4,7 @@ const NIGHT_START_HOUR = 18;
 
 let setupIsComplete = false;
 let nextChangeTimer;
+let customBackgroundUrl;
 
 // 端末に設定されている現地時刻で、表示する背景を決めます。
 export function getTimeTheme(date = new Date()) {
@@ -22,6 +23,32 @@ export function updateTimeBackground(date = new Date()) {
   const theme = getTimeTheme(date);
   document.documentElement.dataset.timeTheme = theme;
   return theme;
+}
+
+export function applyCustomWallpaper(imageBlob) {
+  if (!(imageBlob instanceof Blob)) {
+    throw new Error("壁紙の画像を表示できませんでした。");
+  }
+  if (customBackgroundUrl) {
+    URL.revokeObjectURL(customBackgroundUrl);
+  }
+  customBackgroundUrl = URL.createObjectURL(imageBlob);
+  document.documentElement.style.setProperty(
+    "--custom-background-image",
+    `url("${customBackgroundUrl}")`,
+  );
+  document.documentElement.dataset.wallpaperMode = "custom";
+  return customBackgroundUrl;
+}
+
+export function useTimeWallpaper() {
+  if (customBackgroundUrl) {
+    URL.revokeObjectURL(customBackgroundUrl);
+    customBackgroundUrl = undefined;
+  }
+  document.documentElement.style.removeProperty("--custom-background-image");
+  delete document.documentElement.dataset.wallpaperMode;
+  return updateTimeBackground();
 }
 
 function getNextChangeTime(now) {
