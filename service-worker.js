@@ -13,14 +13,15 @@ const APP_FILES = [
   "./sound.js",
   "./theme.js",
   "./language.js",
+  "./updater.js",
   "./store.js",
   "./version.js",
   "./cards.csv",
   "./manifest.json",
   "./service-worker.js",
-  "./icon-180.png",
-  "./icon-192.png",
-  "./icon-512.png",
+  "./icon-180.png?v=1.15.0",
+  "./icon-192.png?v=1.15.0",
+  "./icon-512.png?v=1.15.0",
   "./assets/background-morning.png",
   "./assets/background-afternoon.png",
   "./assets/background-night.png",
@@ -28,9 +29,20 @@ const APP_FILES = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_FILES)),
+    Promise.all([
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.addAll(
+          APP_FILES.map(
+            (file) =>
+              new Request(new URL(file, self.location.href), {
+                cache: "reload",
+              }),
+          ),
+        ),
+      ),
+      self.skipWaiting(),
+    ]),
   );
-  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
@@ -53,6 +65,15 @@ self.addEventListener("fetch", (event) => {
   const requestUrl = new URL(request.url);
 
   if (request.method !== "GET" || requestUrl.origin !== self.location.origin) {
+    return;
+  }
+
+  // バージョン確認用の一時URLは保存せず、必ず公開中のファイルを確認します。
+  if (
+    requestUrl.pathname.endsWith("/version.js") &&
+    requestUrl.searchParams.has("check")
+  ) {
+    event.respondWith(fetch(request));
     return;
   }
 

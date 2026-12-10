@@ -12,6 +12,11 @@ import {
   detectCardLanguage,
   getLanguageLabel,
 } from "./language.js";
+import {
+  applyAppUpdate,
+  getAppUpdateState,
+  registerAppServiceWorker,
+} from "./updater.js";
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const MAX_CARDS_PER_SET = 10;
@@ -26,6 +31,12 @@ const SOUND_KIND_BY_RATING = Object.freeze({
   3: "hard",
   4: "normal",
   5: "easy",
+});
+const RATING_LABELS = Object.freeze({
+  1: "もう一度",
+  3: "難しい",
+  4: "普通",
+  5: "簡単",
 });
 const DATA_ACTIONS = Object.freeze({
   resetLearning: {
@@ -564,6 +575,8 @@ function startBrowserApp() {
   const elements = {
     appShell: document.querySelector("#appShell"),
     appVersion: document.querySelector("#appVersion"),
+    updateIndicator: document.querySelector("#updateIndicator"),
+    updateIndicatorText: document.querySelector("#updateIndicatorText"),
     studyArea: document.querySelector("#studyArea"),
     studyControls: document.querySelector("#studyControls"),
     resultArea: document.querySelector("#resultArea"),
@@ -589,6 +602,9 @@ function startBrowserApp() {
     todayMistakes: document.querySelector("#todayMistakes"),
     todayMistakesCount: document.querySelector("#todayMistakesCount"),
     todayMistakesList: document.querySelector("#todayMistakesList"),
+    todayStudied: document.querySelector("#todayStudied"),
+    todayStudiedCount: document.querySelector("#todayStudiedCount"),
+    todayStudiedList: document.querySelector("#todayStudiedList"),
     showAnswerButton: document.querySelector("#showAnswerButton"),
     ratingControls: document.querySelector("#ratingControls"),
     ratingButtons: [...document.querySelectorAll("[data-rating]")],
@@ -652,6 +668,9 @@ function startBrowserApp() {
     openManualButton: document.querySelector("#openManualButton"),
     manualBackButton: document.querySelector("#manualBackButton"),
     settingsStatus: document.querySelector("#settingsStatus"),
+    settingsAppVersion: document.querySelector("#settingsAppVersion"),
+    checkUpdateButton: document.querySelector("#checkUpdateButton"),
+    updateStatus: document.querySelector("#updateStatus"),
     githubLinks: [...document.querySelectorAll("[data-github-link]")],
     resetLearningButton: document.querySelector("#resetLearningButton"),
     deleteAllCardsButton: document.querySelector("#deleteAllCardsButton"),
@@ -690,6 +709,15 @@ function startBrowserApp() {
     isChanging: false,
   };
 
+  const pullToUpdate = {
+    startX: 0,
+    startY: 0,
+    distance: 0,
+    tracking: false,
+    isUpdating: false,
+  };
+  const PULL_UPDATE_THRESHOLD = 72;
+
   let soundSettings = { enabled: true, volume: 30 };
   let reviewTimeSettings = { enabled: false, time: "09:00" };
   let customWallpaperIsActive = false;
@@ -720,14 +748,59 @@ function startBrowserApp() {
     }
   }
 
-  async function refreshTodayMistakes() {
+  function renderTodayStudied(cards) {
+    const studiedCards = Array.isArray(cards) ? cards : [];
+    elements.todayStudied.hidden = false;
+    elements.todayStudiedCount.textContent = `${studiedCards.length}枚`;
+    elements.todayStudiedList.replaceChildren();
+
+    if (studiedCards.length === 0) {
+      const emptyMessage = document.createElement("p");
+      emptyMessage.className = "today-studied-empty";
+      emptyMessage.textContent = "この言語では、今日の学習はまだありません。";
+      elements.todayStudiedList.append(emptyMessage);
+      return;
+    }
+
+    for (const card of studiedCards) {
+      const item = document.createElement("article");
+      item.className = "today-studied-item";
+
+      const foreign = document.createElement("strong");
+      foreign.textContent = card.foreign || "（外国語は未入力）";
+      const japanese = document.createElement("span");
+      japanese.textContent = card.japanese || "（日本語訳は未入力）";
+
+      const details = document.createElement("small");
+      const reviewedAt = new Date(card.last_reviewed_at);
+      const timeText = Number.isNaN(reviewedAt.getTime())
+        ? ""
+        : reviewedAt.toLocaleTimeString("ja-JP", {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+      const ratingText = RATING_LABELS[card.last_rating] ?? "学習済み";
+      details.textContent = [timeText, ratingText].filter(Boolean).join("・");
+      details.dataset.rating = String(card.last_rating ?? "");
+
+      item.append(foreign, japanese, details);
+      elements.todayStudiedList.append(item);
+    }
+  }
+
+  async function refreshTodayStudyLists() {
     try {
-      const cards = await store.getTodayMistakeCards(languageState.selected);
-      renderTodayMistakes(cards);
+      const [mistakes, studiedCards] = await Promise.all([
+        store.getTodayMistakeCards(languageState.selected),
+        store.getTodayStudiedCards(languageState.selected),
+      ]);
+      renderTodayMistakes(mistakes);
+      renderTodayStudied(studiedCards);
       return true;
     } catch (error) {
       console.error(error);
       renderTodayMistakes([]);
+      renderTodayStudied([]);
       return false;
     }
   }
@@ -859,6 +932,101 @@ function startBrowserApp() {
   function setSettingsStatus(message = "", isError = false) {
     elements.settingsStatus.textContent = message;
     elements.settingsStatus.classList.toggle("is-error", isError);
+  }
+
+  function setUpdateStatus(message = "", isError = false) {
+    elements.updateStatus.textContent = message;
+    elements.updateStatus.classList.toggle("is-error", isError);
+  }
+
+  function showUpdateIndicator(message, distance = PULL_UPDATE_THRESHOLD) {
+    elements.updateIndicator.hidden = false;
+    elements.updateIndicatorText.textContent = message;
+    elements.updateIndicator.style.setProperty(
+      "--pull-distance",
+      `${Math.max(0, Math.min(distance, 100))}px`,
+    );
+  }
+
+  function hideUpdateIndicator() {
+    if (pullToUpdate.isUpdating) {
+      return;
+    }
+    elements.updateIndicator.hidden = true;
+    elements.updateIndicator.style.removeProperty("--pull-distance");
+  }
+
+  function renderUpdateState(updateState) {
+    const currentVersion = updateState.currentVersion || "-";
+    elements.settingsAppVersion.textContent = `v${currentVersion}`;
+    elements.appVersion.textContent = `v${currentVersion}`;
+    elements.appVersion.classList.toggle(
+      "has-update",
+      Boolean(updateState.updateAvailable),
+    );
+
+    if (updateState.updateAvailable) {
+      elements.appVersion.textContent = `v${currentVersion}・更新あり`;
+      setUpdateStatus(
+        `v${updateState.publishedVersion}を利用できます。「更新する」を押してください。`,
+      );
+    }
+  }
+
+  async function checkForAppUpdate({ apply = false, quiet = false } = {}) {
+    if (pullToUpdate.isUpdating) {
+      return;
+    }
+
+    pullToUpdate.isUpdating = true;
+    elements.checkUpdateButton.disabled = true;
+    if (!quiet) {
+      showUpdateIndicator("更新を確認しています…");
+    }
+    if (!quiet) {
+      setUpdateStatus("公開中のバージョンを確認しています…");
+    }
+
+    try {
+      await registerAppServiceWorker();
+      if (!apply) {
+        const updateState = await getAppUpdateState();
+        renderUpdateState(updateState);
+        if (!quiet && !updateState.updateAvailable) {
+          setUpdateStatus(`v${updateState.currentVersion}が最新版です。`);
+        }
+        return;
+      }
+
+      const updateState = await applyAppUpdate((foundState) => {
+        renderUpdateState(foundState);
+        showUpdateIndicator(`v${foundState.publishedVersion}へ更新しています…`);
+        setUpdateStatus(
+          `v${foundState.publishedVersion}へ更新しています。画面が自動で開き直します。`,
+        );
+      });
+      renderUpdateState(updateState);
+      if (updateState.status === "current") {
+        showUpdateIndicator("最新版です");
+        setUpdateStatus(`v${updateState.currentVersion}が最新版です。`);
+      }
+    } catch (error) {
+      console.error("アプリを更新できませんでした。", error);
+      const message =
+        error instanceof Error
+          ? error.message
+          : "更新を確認できませんでした。通信状態を確認してください。";
+      if (!quiet) {
+        showUpdateIndicator("更新を確認できませんでした");
+        setUpdateStatus(message, true);
+      }
+    } finally {
+      pullToUpdate.isUpdating = false;
+      elements.checkUpdateButton.disabled = false;
+      if (!quiet) {
+        globalThis.setTimeout(hideUpdateIndicator, 1400);
+      }
+    }
   }
 
   function renderQuestion(text, isActiveCard = false) {
@@ -1054,6 +1222,92 @@ function startBrowserApp() {
     buttons[tabName]?.click();
   }
 
+  function setupPullToUpdate() {
+    document.addEventListener(
+      "touchstart",
+      (event) => {
+        const target = event.target;
+        const scrollTop = document.scrollingElement?.scrollTop ?? 0;
+        const dialogIsOpen =
+          elements.settingsDialog.open ||
+          elements.deleteDialog.open ||
+          elements.dataConfirmDialog.open;
+        const startsOnControl =
+          target instanceof Element &&
+          Boolean(
+            target.closest(
+              "button, a, input, textarea, select, summary, dialog, #languageSwitcher",
+            ),
+          );
+
+        if (
+          pullToUpdate.isUpdating ||
+          event.touches.length !== 1 ||
+          scrollTop > 0 ||
+          dialogIsOpen ||
+          startsOnControl
+        ) {
+          pullToUpdate.tracking = false;
+          return;
+        }
+
+        pullToUpdate.startX = event.touches[0].clientX;
+        pullToUpdate.startY = event.touches[0].clientY;
+        pullToUpdate.distance = 0;
+        pullToUpdate.tracking = true;
+      },
+      { passive: true },
+    );
+
+    document.addEventListener(
+      "touchmove",
+      (event) => {
+        if (!pullToUpdate.tracking || event.touches.length !== 1) {
+          return;
+        }
+
+        const deltaX = event.touches[0].clientX - pullToUpdate.startX;
+        const deltaY = event.touches[0].clientY - pullToUpdate.startY;
+        if (deltaY <= 0 || deltaY < Math.abs(deltaX) * 1.3) {
+          if (Math.abs(deltaX) > 18 || deltaY < -8) {
+            pullToUpdate.tracking = false;
+          }
+          return;
+        }
+
+        pullToUpdate.distance = Math.min(100, deltaY * 0.55);
+        showUpdateIndicator(
+          pullToUpdate.distance >= PULL_UPDATE_THRESHOLD
+            ? "離して更新"
+            : "下に引いて更新",
+          pullToUpdate.distance,
+        );
+        event.preventDefault();
+      },
+      { passive: false },
+    );
+
+    document.addEventListener("touchend", () => {
+      if (!pullToUpdate.tracking) {
+        return;
+      }
+      const shouldUpdate = pullToUpdate.distance >= PULL_UPDATE_THRESHOLD;
+      pullToUpdate.tracking = false;
+      pullToUpdate.distance = 0;
+      if (shouldUpdate) {
+        void checkForAppUpdate({ apply: true });
+      } else {
+        hideUpdateIndicator();
+      }
+    });
+
+    document.addEventListener("touchcancel", () => {
+      pullToUpdate.tracking = false;
+      pullToUpdate.distance = 0;
+      hideUpdateIndicator();
+    });
+  }
+
   function openDataConfirmation(actionName) {
     const action = DATA_ACTIONS[actionName];
     if (!action) {
@@ -1118,7 +1372,7 @@ function startBrowserApp() {
   }
 
   function showStudyScreen() {
-    elements.studyArea.append(elements.todayMistakes);
+    elements.studyArea.append(elements.todayStudied, elements.todayMistakes);
     elements.resultArea.hidden = true;
     elements.manageArea.hidden = true;
     elements.studyArea.hidden = false;
@@ -1137,7 +1391,7 @@ function startBrowserApp() {
     elements.studyArea.hidden = true;
     elements.studyControls.hidden = true;
     elements.manageArea.hidden = true;
-    elements.resultArea.append(elements.todayMistakes);
+    elements.resultArea.append(elements.todayStudied, elements.todayMistakes);
     elements.resultArea.hidden = false;
     elements.nextSetButton.textContent =
       session.mode === "manual" ? "もう一度自由復習" : "次のセットを始める";
@@ -1479,7 +1733,7 @@ function startBrowserApp() {
       showStudyScreen();
       renderCurrentCard();
     }
-    await refreshTodayMistakes();
+    await refreshTodayStudyLists();
   }
 
   async function initialize() {
@@ -1560,7 +1814,7 @@ function startBrowserApp() {
           rating,
           reviewed_at: new Date().toISOString(),
         });
-        await refreshTodayMistakes();
+        await refreshTodayStudyLists();
         updateRetryList(updatedCard, rating);
         session.ratingCounts[rating] += 1;
         session.currentIndex += 1;
@@ -1768,6 +2022,9 @@ function startBrowserApp() {
   elements.settingsDialog.addEventListener("close", showSettingsHome);
   elements.openManualButton.addEventListener("click", showManual);
   elements.manualBackButton.addEventListener("click", showSettingsHome);
+  elements.checkUpdateButton.addEventListener("click", () => {
+    void checkForAppUpdate({ apply: true });
+  });
 
   elements.soundEnabledToggle.addEventListener("change", async () => {
     const enabled = elements.soundEnabledToggle.checked;
@@ -1915,7 +2172,7 @@ function startBrowserApp() {
       management.currentPage = 1;
       resetCardForm();
       await loadManagedCards();
-      await refreshTodayMistakes();
+      await refreshTodayStudyLists();
       await updateBadge();
       closeDataConfirmation();
       setSettingsStatus(
@@ -2166,7 +2423,7 @@ function startBrowserApp() {
       management.pendingDeleteId = null;
       elements.deleteDialog.close();
       await loadManagedCards();
-      await refreshTodayMistakes();
+      await refreshTodayStudyLists();
       setManageStatus("カードと対応する復習履歴を削除しました。");
     } catch (error) {
       console.error(error);
@@ -2179,32 +2436,26 @@ function startBrowserApp() {
   });
 
   elements.appVersion.textContent = `v${globalThis.APP_VERSION ?? "-"}`;
+  elements.settingsAppVersion.textContent = `v${globalThis.APP_VERSION ?? "-"}`;
   for (const link of elements.githubLinks) {
     link.href = APP_CONFIG.githubRepositoryUrl;
   }
   setupTimeBackground();
   setupBadge();
+  setupPullToUpdate();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
-      void refreshTodayMistakes();
+      void refreshTodayStudyLists();
     }
   });
   void loadCustomWallpaper();
   void loadSoundSettings();
   void loadReviewTimeSettings();
+  void checkForAppUpdate({ quiet: true });
   initialize();
 }
 
 // Node.jsで計算部分をテストするときは、画面処理を開始しません。
 if (typeof document !== "undefined") {
   startBrowserApp();
-}
-
-// Service Workerを登録し、一度開いた後はオフラインでも使えるようにします。
-if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js").catch((error) => {
-      console.error("オフライン機能を開始できませんでした。", error);
-    });
-  });
 }

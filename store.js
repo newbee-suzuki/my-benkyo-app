@@ -405,6 +405,52 @@ export const localStorageStore = {
       );
   },
 
+  // 端末の現地日付で、今日評価したカードを最後に学習した順で返します。
+  // 同じカードを複数回学習した場合は、最後の評価だけを一覧表示に使います。
+  async getTodayStudiedCards(language = null, now = new Date()) {
+    const currentTime = now instanceof Date ? new Date(now) : new Date(now);
+    if (Number.isNaN(currentTime.getTime())) {
+      throw new Error("今日の学習を確認できませんでした。日時が正しくありません。");
+    }
+    const dayStart = new Date(currentTime);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+
+    const latestReviewByCardId = new Map();
+    for (const review of readList(STORAGE_KEYS.reviews)) {
+      const reviewedAt = Date.parse(review.reviewed_at);
+      if (reviewedAt < dayStart.getTime() || reviewedAt >= dayEnd.getTime()) {
+        continue;
+      }
+      const previous = latestReviewByCardId.get(review.card_id);
+      if (!previous || reviewedAt > previous.reviewedAt) {
+        latestReviewByCardId.set(review.card_id, {
+          reviewedAt,
+          rating: Number(review.rating),
+        });
+      }
+    }
+
+    return readList(STORAGE_KEYS.cards)
+      .filter(
+        (card) =>
+          latestReviewByCardId.has(card.id) && matchesLanguage(card, language),
+      )
+      .map((card) => {
+        const latestReview = latestReviewByCardId.get(card.id);
+        return {
+          ...withDetectedLanguage(card),
+          last_reviewed_at: new Date(latestReview.reviewedAt).toISOString(),
+          last_rating: latestReview.rating,
+        };
+      })
+      .sort(
+        (a, b) =>
+          Date.parse(b.last_reviewed_at) - Date.parse(a.last_reviewed_at),
+      );
+  },
+
   // 管理画面に表示するため、登録済みカードを新しい順で返します。
   async getAllCards() {
     return readList(STORAGE_KEYS.cards)

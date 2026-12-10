@@ -9,10 +9,15 @@
     <meta name="apple-mobile-web-app-title" content="ことばカード" />
     <title>ことばカード</title>
     <link rel="manifest" href="./manifest.json" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=1.15.0" />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
+    <div id="updateIndicator" class="update-indicator" role="status" aria-live="polite" hidden>
+      <span class="update-spinner" aria-hidden="true"></span>
+      <strong id="updateIndicatorText">下に引いて更新</strong>
+    </div>
+
     <div id="appShell" class="app-shell">
       <header class="app-header">
         <div class="app-header-row">
@@ -88,6 +93,15 @@
           </div>
           <p class="today-mistakes-help">今日「もう一度」を選んだカードです。</p>
           <div id="todayMistakesList" class="today-mistakes-list"></div>
+        </section>
+
+        <section id="todayStudied" class="today-studied" aria-labelledby="todayStudiedTitle">
+          <div class="today-studied-heading">
+            <h2 id="todayStudiedTitle">今日学習したカード</h2>
+            <span id="todayStudiedCount">0枚</span>
+          </div>
+          <p class="today-studied-help">今日評価したカードを、最後に学習した順で表示します。</p>
+          <div id="todayStudiedList" class="today-studied-list"></div>
         </section>
       </main>
 
@@ -326,6 +340,17 @@
             <span aria-hidden="true">›</span>
           </button>
 
+          <section class="setting-block update-settings-block" aria-labelledby="updateSettingsTitle">
+            <h3 id="updateSettingsTitle">アプリの更新</h3>
+            <p class="setting-description">
+              現在のバージョン <strong id="settingsAppVersion">v-</strong>
+            </p>
+            <button id="checkUpdateButton" class="secondary-button" type="button">
+              更新する
+            </button>
+            <p id="updateStatus" class="settings-status update-status" role="status" aria-live="polite"></p>
+          </section>
+
           <section class="setting-block wallpaper-settings-block" aria-labelledby="wallpaperSettingsTitle">
             <h3 id="wallpaperSettingsTitle">壁紙</h3>
             <p class="setting-description">
@@ -429,6 +454,7 @@
             <p>スマートフォンのホーム画面へ追加して使うのがおすすめです。対応端末では、通知を許可するとアイコンに復習件数を表示できます。アプリを閉じている間の自動更新は保証されません。</p>
             <p>「|」と改行を使えば、複数のカードも簡単にまとめて登録できます。</p>
             <p>設定の「壁紙」からスマートフォン内の写真を選べます。何も選ばない場合は、これまでどおり時間帯に合わせて壁紙が変わります。選んだ写真はその端末内だけに保存され、ほかのスマートフォンやPCには自動同期されません。</p>
+            <p>新しい版が公開されたときは、画面の一番上から下へ引いて離すか、設定の「更新する」を押すと更新できます。カード・学習履歴・壁紙はそのまま残ります。更新の確認にはインターネット接続が必要です。</p>
           </section>
 
           <section>
@@ -450,6 +476,7 @@
             </ol>
             <p>下線のある問題文を押すと、その文章をGoogle翻訳で検索できます。「問題文をコピー」を押すと、問題文だけをコピーできます。</p>
             <p>選んだ覚え具合によって、次に復習する日が自動的に決まります。期限を待たずに復習したい場合は「自由復習」を使えます。</p>
+            <p>今日評価したカードは、学習画面の下に「今日学習したカード」として表示されます。同じカードを複数回学習した場合は1枚にまとめ、最後の評価と時刻を表示します。</p>
             <p>今日「もう一度」を選んだカードは、学習画面の下に「今日の間違い」として表示されます。同じカードを複数回間違えても、一覧には1枚として表示されます。</p>
             <p>単語や問題文だけが表示されているときも、答えを表示した後も、画面を左右にスワイプして「学習・自由復習・カード管理」を移動できます。評価の保存中は、誤操作を防ぐためスワイプ移動はできません。</p>
           </section>
