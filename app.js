@@ -605,6 +605,11 @@ function startBrowserApp() {
     todayStudied: document.querySelector("#todayStudied"),
     todayStudiedCount: document.querySelector("#todayStudiedCount"),
     todayStudiedList: document.querySelector("#todayStudiedList"),
+    learningStats: document.querySelector("#learningStats"),
+    learningStatsTotalReviews: document.querySelector("#learningStatsTotalReviews"),
+    learningStatsCards: document.querySelector("#learningStatsCards"),
+    learningStatsToday: document.querySelector("#learningStatsToday"),
+    learningStatsChart: document.querySelector("#learningStatsChart"),
     showAnswerButton: document.querySelector("#showAnswerButton"),
     ratingControls: document.querySelector("#ratingControls"),
     ratingButtons: [...document.querySelectorAll("[data-rating]")],
@@ -632,6 +637,7 @@ function startBrowserApp() {
     bulkInput: document.querySelector("#bulkInput"),
     importBulkButton: document.querySelector("#importBulkButton"),
     copyAllCardsButton: document.querySelector("#copyAllCardsButton"),
+    copyLanguageButtons: document.querySelector("#copyLanguageButtons"),
     bulkStatus: document.querySelector("#bulkStatus"),
     copyStatus: document.querySelector("#copyStatus"),
     manageStatus: document.querySelector("#manageStatus"),
@@ -788,19 +794,65 @@ function startBrowserApp() {
     }
   }
 
+  function renderLearningStats(stats = {}) {
+    const totalReviews = Number(stats.totalReviews) || 0;
+    const studiedCards = Number(stats.studiedCards) || 0;
+    const todayReviews = Number(stats.todayReviews) || 0;
+    const daily = Array.isArray(stats.daily) ? stats.daily : [];
+    const maximum = Math.max(1, ...daily.map((day) => Number(day.count) || 0));
+
+    elements.learningStatsTotalReviews.textContent = String(totalReviews);
+    elements.learningStatsCards.textContent = String(studiedCards);
+    elements.learningStatsToday.textContent = String(todayReviews);
+    elements.learningStatsChart.replaceChildren();
+    elements.learningStatsChart.setAttribute(
+      "aria-label",
+      `直近7日間の学習回数。合計${daily.reduce(
+        (sum, day) => sum + (Number(day.count) || 0),
+        0,
+      )}回`,
+    );
+
+    for (const day of daily) {
+      const count = Number(day.count) || 0;
+      const column = document.createElement("div");
+      column.className = "learning-chart-column";
+      column.setAttribute("aria-label", `${day.label}は${count}回`);
+
+      const value = document.createElement("strong");
+      value.textContent = String(count);
+
+      const track = document.createElement("div");
+      track.className = "learning-chart-track";
+      const bar = document.createElement("span");
+      bar.className = "learning-chart-bar";
+      bar.classList.toggle("is-empty", count === 0);
+      bar.style.height = count === 0 ? "2px" : `${(count / maximum) * 100}%`;
+      track.append(bar);
+
+      const label = document.createElement("small");
+      label.textContent = String(day.label ?? "");
+      column.append(value, track, label);
+      elements.learningStatsChart.append(column);
+    }
+  }
+
   async function refreshTodayStudyLists() {
     try {
-      const [mistakes, studiedCards] = await Promise.all([
+      const [mistakes, studiedCards, learningStats] = await Promise.all([
         store.getTodayMistakeCards(languageState.selected),
         store.getTodayStudiedCards(languageState.selected),
+        store.getLearningStats(languageState.selected),
       ]);
       renderTodayMistakes(mistakes);
       renderTodayStudied(studiedCards);
+      renderLearningStats(learningStats);
       return true;
     } catch (error) {
       console.error(error);
       renderTodayMistakes([]);
       renderTodayStudied([]);
+      renderLearningStats();
       return false;
     }
   }
@@ -1372,7 +1424,11 @@ function startBrowserApp() {
   }
 
   function showStudyScreen() {
-    elements.studyArea.append(elements.todayStudied, elements.todayMistakes);
+    elements.studyArea.append(
+      elements.todayStudied,
+      elements.todayMistakes,
+      elements.learningStats,
+    );
     elements.resultArea.hidden = true;
     elements.manageArea.hidden = true;
     elements.studyArea.hidden = false;
@@ -1391,7 +1447,11 @@ function startBrowserApp() {
     elements.studyArea.hidden = true;
     elements.studyControls.hidden = true;
     elements.manageArea.hidden = true;
-    elements.resultArea.append(elements.todayStudied, elements.todayMistakes);
+    elements.resultArea.append(
+      elements.todayStudied,
+      elements.todayMistakes,
+      elements.learningStats,
+    );
     elements.resultArea.hidden = false;
     elements.nextSetButton.textContent =
       session.mode === "manual" ? "もう一度自由復習" : "次のセットを始める";
@@ -1480,6 +1540,30 @@ function startBrowserApp() {
       startEditingCard(card);
     });
 
+    const copyButton = document.createElement("button");
+    copyButton.className = "card-menu-action";
+    copyButton.type = "button";
+    copyButton.setAttribute("role", "menuitem");
+    copyButton.textContent = "コピー";
+    copyButton.addEventListener("click", async () => {
+      menu.open = false;
+      copyButton.disabled = true;
+      try {
+        await copyTextToClipboard(formatBulkCards([card]));
+        setManageStatus(
+          `「${card.foreign || card.japanese || "カード"}」をコピーしました。`,
+        );
+      } catch (error) {
+        console.error(error);
+        setManageStatus(
+          "コピーできませんでした。ブラウザの許可を確認してください。",
+          true,
+        );
+      } finally {
+        copyButton.disabled = false;
+      }
+    });
+
     const deleteButton = document.createElement("button");
     deleteButton.className = "card-menu-action is-danger";
     deleteButton.type = "button";
@@ -1490,7 +1574,7 @@ function startBrowserApp() {
       openDeleteDialog(card);
     });
 
-    menuList.append(editButton, deleteButton);
+    menuList.append(copyButton, editButton, deleteButton);
     menu.append(menuButton, menuList);
     menu.addEventListener("toggle", () => {
       article.classList.toggle("has-open-menu", menu.open);
@@ -1608,10 +1692,50 @@ function startBrowserApp() {
     elements.cardPagination.hidden = page.totalPages <= 1;
   }
 
+  function renderCopyLanguageButtons(cards) {
+    const safeCards = Array.isArray(cards) ? cards : [];
+    elements.copyLanguageButtons.replaceChildren();
+
+    for (const language of LANGUAGE_DEFINITIONS) {
+      const languageCards = safeCards.filter(
+        (card) =>
+          (card.language ?? detectCardLanguage(card.foreign)) === language.code,
+      );
+      if (languageCards.length === 0) {
+        continue;
+      }
+
+      const button = document.createElement("button");
+      button.className = "secondary-button copy-language-button";
+      button.type = "button";
+      button.textContent = `${language.label}（${languageCards.length}枚）をコピー`;
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        setCopyStatus(`${language.label}のカードを準備しています…`);
+        try {
+          await copyTextToClipboard(formatBulkCards(languageCards));
+          setCopyStatus(
+            `${language.label}のカード${languageCards.length}枚をコピーしました。`,
+          );
+        } catch (error) {
+          console.error(error);
+          setCopyStatus(
+            "コピーできませんでした。ブラウザの許可を確認してください。",
+            true,
+          );
+        } finally {
+          button.disabled = false;
+        }
+      });
+      elements.copyLanguageButtons.append(button);
+    }
+  }
+
   async function loadManagedCards() {
     const previousLanguage = languageState.selected;
     management.cards = await store.getAllCards();
     updateLanguageOptions(management.cards);
+    renderCopyLanguageButtons(management.cards);
     if (previousLanguage !== languageState.selected) {
       session.needsReload = true;
     }

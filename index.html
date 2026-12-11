@@ -103,6 +103,32 @@
           <p class="today-studied-help">今日評価したカードを、最後に学習した順で表示します。</p>
           <div id="todayStudiedList" class="today-studied-list"></div>
         </section>
+
+        <section id="learningStats" class="learning-stats" aria-labelledby="learningStatsTitle">
+          <div class="learning-stats-heading">
+            <div>
+              <p class="result-kicker">学習記録</p>
+              <h2 id="learningStatsTitle">これまでの学習状況</h2>
+            </div>
+            <span>直近7日間</span>
+          </div>
+          <dl class="learning-stats-summary">
+            <div>
+              <dt>総学習回数</dt>
+              <dd id="learningStatsTotalReviews">0</dd>
+            </div>
+            <div>
+              <dt>学習済みカード</dt>
+              <dd id="learningStatsCards">0</dd>
+            </div>
+            <div>
+              <dt>今日</dt>
+              <dd id="learningStatsToday">0</dd>
+            </div>
+          </dl>
+          <div id="learningStatsChart" class="learning-chart" role="img" aria-label="直近7日間の学習回数"></div>
+          <p class="learning-stats-help">評価ボタンを押した回数を集計しています。</p>
+        </section>
       </main>
 
       <main id="resultArea" class="result-area" tabindex="-1" hidden>
@@ -240,20 +266,22 @@
 
           <details id="copyAllCardsPanel" class="card-form-panel copy-cards-panel">
             <summary>
-              <span>カードすべてコピー</span>
-              <span class="summary-hint">メモへ保存</span>
+              <span>カードをコピー</span>
+              <span class="summary-hint">1枚・言語別・すべて</span>
             </summary>
 
             <div class="card-form bulk-export">
-              <h2>登録済みカードをコピー</h2>
+              <h2>言語別にコピー</h2>
               <p class="form-hint">
-                登録済みカードの教材内容を、メモへ貼り付けられる形でコピーします。
+                コピーしたい言語を押すと、その言語のカードだけをコピーします。
                 学習状況と復習履歴は含まれません。
               </p>
+              <div id="copyLanguageButtons" class="copy-language-buttons"></div>
               <button id="copyAllCardsButton" class="secondary-button" type="button">
-                カードすべてコピー
+                すべての言語をまとめてコピー
               </button>
               <p class="form-hint">
+                1枚だけコピーするときは、登録済みカード左側の3本線から「コピー」を選びます。
                 メモから戻す場合は「まとめて登録」の入力欄へ貼り付けます。
                 既存カードが残っていると重複します。
               </p>
@@ -478,6 +506,7 @@
             <p>選んだ覚え具合によって、次に復習する日が自動的に決まります。期限を待たずに復習したい場合は「自由復習」を使えます。</p>
             <p>今日評価したカードは、学習画面の下に「今日学習したカード」として表示されます。同じカードを複数回学習した場合は1枚にまとめ、最後の評価と時刻を表示します。</p>
             <p>今日「もう一度」を選んだカードは、学習画面の下に「今日の間違い」として表示されます。同じカードを複数回間違えても、一覧には1枚として表示されます。</p>
+            <p>画面の一番下には、これまでの総学習回数、学習済みカード数、今日の回数と、直近7日間の学習回数を表す棒グラフが表示されます。現在選んでいる言語の記録だけを集計します。</p>
             <p>単語や問題文だけが表示されているときも、答えを表示した後も、画面を左右にスワイプして「学習・自由復習・カード管理」を移動できます。評価の保存中は、誤操作を防ぐためスワイプ移動はできません。</p>
           </section>
 
@@ -494,9 +523,9 @@
             <pre class="manual-example">안녕하세요.|こんにちは。|annyeonghaseyo|あいさつ
 감사합니다.|ありがとうございます。</pre>
             <p>順番は「外国語 | 日本語訳 | 発音の補助 | メモ」です。最初の2項目だけでも登録でき、どちらかが空欄の場合は仮登録になります。1回につき最大200枚です。</p>
-            <p>登録したカードをメモへ保存するときは「カードすべてコピー」を開きます。学習状況と復習履歴はコピーに含まれません。</p>
+            <p>登録したカードをメモへ保存するときは「カードをコピー」を開きます。言語ごと、または全言語をまとめてコピーできます。1枚だけなら、登録済みカード左側の3本線から「コピー」を選びます。学習状況と復習履歴はコピーに含まれません。</p>
             <p>登録済みカードの上にある検索欄では、外国語・日本語訳・読み方・メモからカードを探せます。</p>
-            <p>登録済みカードを編集・削除するときは、カード左側の3本線を押して操作を選びます。</p>
+            <p>登録済みカードを1枚だけコピー・編集・削除するときは、カード左側の3本線を押して操作を選びます。</p>
             <p>外国語欄の文字から言語を自動判定し、「学習・自由復習・カード管理」を言語別に表示します。画面上部の「学習言語」を左右にスワイプするか、「前・次」を押して切り替えます。それ以外の場所を左右にスワイプすると、これまでどおり画面のタブを移動できます。</p>
             <p>判定は端末内だけで行い、外部へ文章を送りません。韓国語・日本語・漢字・キリル文字・アラビア文字などを文字の形で分けます。アルファベットだけの短い単語は英語・スペイン語などを正確に区別できないため、「英語など」としてまとめます。漢字だけの文章は「中国語・漢字」になります。</p>
           </section>

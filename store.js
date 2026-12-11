@@ -451,6 +451,63 @@ export const localStorageStore = {
       );
   },
 
+  // 選択中の言語について、これまでの学習回数と直近の日別回数を返します。
+  // 将来のsupabaseStoreでも、同じ名前・同じ戻り値の形で実装します。
+  async getLearningStats(language = null, now = new Date(), days = 7) {
+    const currentTime = now instanceof Date ? new Date(now) : new Date(now);
+    const requestedDays = Math.floor(Number(days));
+    if (Number.isNaN(currentTime.getTime())) {
+      throw new Error("学習状況を確認できませんでした。日時が正しくありません。");
+    }
+    if (!Number.isFinite(requestedDays) || requestedDays < 1 || requestedDays > 31) {
+      throw new Error("学習状況を表示する日数が正しくありません。");
+    }
+
+    const cards = readList(STORAGE_KEYS.cards).filter((card) =>
+      matchesLanguage(card, language),
+    );
+    const cardIds = new Set(cards.map((card) => card.id));
+    const reviews = readList(STORAGE_KEYS.reviews)
+      .map((review) => ({
+        ...review,
+        reviewedAt: Date.parse(review.reviewed_at),
+      }))
+      .filter(
+        (review) =>
+          cardIds.has(review.card_id) && Number.isFinite(review.reviewedAt),
+      );
+
+    const daily = [];
+    for (let offset = requestedDays - 1; offset >= 0; offset -= 1) {
+      const dayStart = new Date(currentTime);
+      dayStart.setHours(0, 0, 0, 0);
+      dayStart.setDate(dayStart.getDate() - offset);
+      const dayEnd = new Date(dayStart);
+      dayEnd.setDate(dayEnd.getDate() + 1);
+      const count = reviews.filter(
+        (review) =>
+          review.reviewedAt >= dayStart.getTime() &&
+          review.reviewedAt < dayEnd.getTime(),
+      ).length;
+      daily.push({
+        date: [
+          dayStart.getFullYear(),
+          String(dayStart.getMonth() + 1).padStart(2, "0"),
+          String(dayStart.getDate()).padStart(2, "0"),
+        ].join("-"),
+        label: `${dayStart.getMonth() + 1}/${dayStart.getDate()}`,
+        count,
+      });
+    }
+
+    return {
+      totalReviews: reviews.length,
+      studiedCards: new Set(reviews.map((review) => review.card_id)).size,
+      todayReviews: daily.at(-1)?.count ?? 0,
+      daily,
+    };
+  },
+
   // 管理画面に表示するため、登録済みカードを新しい順で返します。
   async getAllCards() {
     return readList(STORAGE_KEYS.cards)
